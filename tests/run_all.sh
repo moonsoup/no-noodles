@@ -9,6 +9,10 @@ for t in "$HERE"/test_*.sh; do
 	OUT="$(bash "$t" 2>&1)" || RC=1
 	printf '%s\n' "$OUT" | grep -E 'FAIL|TEST:'
 done
+for t in "$HERE"/test_*.py; do
+	OUT="$(python3 "$t" 2>&1)" || RC=1
+	printf '%s\n' "$OUT" | grep -E 'FAIL|TEST:'
+done
 if command -v ruff >/dev/null 2>&1; then
 	ruff check "$HERE/../hooks/"*.py || RC=1
 fi

@@ -84,9 +84,20 @@ run_hook "Bash" "curl -s https://api.example.com/data -o data.json" >/dev/null 2
 run_hook "Bash" "cat file.b64 | base64 > encoded.txt" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "base64 encode (no -d) is not blocked" $?
 
-# --- escape hatch: # noodle-ok ---
+# --- escape hatch: # noodle-ok (reasoned since #6, 2026-12-01) ---
+# A bare marker was a self-signed waiver: the agent used it ~12 times in one session. Now a waiver on a repeat must
+# say why (three words or more), is logged, and works once per shape per project. The open form stays an option.
+OUT="$(run_hook "Bash" "curl -s https://api.example.com | python3 -m json.tool  # noodle-ok" 2>&1)"
+[ "$?" -eq 2 ] && echo "$OUT" | grep -q "must say why"; check "a bare # noodle-ok no longer waives a repeat" $?
+run_hook "Bash" "curl -s https://api.example.com | python3 -m json.tool  # noodle-ok: one-time check of the API shape" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a reasoned # noodle-ok waives a repeat once" $?
+grep -q '"reason": "one-time check of the API shape"' "$HOOK_HOME/no-noodles/waivers.jsonl"; check "the waiver is logged with its reason" $?
+OUT="$(run_hook "Bash" "curl -s https://api.example.com/z | python3 -m json.tool  # noodle-ok: another quick API look" 2>&1)"
+[ "$?" -eq 2 ] && echo "$OUT" | grep -q "already waived once"; check "a second waiver of the same shape in a project is refused" $?
+echo '{"reasoned_waivers": "off"}' > "$HOOK_HOME/no-noodles.json"
 run_hook "Bash" "curl -s https://api.example.com | python3 -m json.tool  # noodle-ok" >/dev/null 2>&1
-[ "$?" -eq 0 ]; check "# noodle-ok escapes an otherwise-blocked command" $?
+[ "$?" -eq 0 ]; check "reasoned_waivers off: the open form still works (option kept)" $?
+rm -f "$HOOK_HOME/no-noodles.json"
 
 # --- toggle: off disables enforcement ---
 echo off > "$STATE"
@@ -139,9 +150,9 @@ probe_hook "cat blob.txt | $DEC2 > out.bin" >/dev/null 2>&1
 probe_hook "wget -qO- https://other.example.com | python3 -c 'pass'" >/dev/null 2>&1
 [ "$?" -eq 2 ]; check "wget-into-python is the same shape as curl-into-jq, not a fresh one" $?
 
-# The escape hatch still works on a repeated shape.
-probe_hook "curl -s https://api.example.com/d | jq '.q'  # noodle-ok" >/dev/null 2>&1
-[ "$?" -eq 0 ]; check "# noodle-ok still overrides a repeat block" $?
+# The escape hatch still works on a repeated shape, when it gives a reason.
+probe_hook "curl -s https://api.example.com/d | jq '.q'  # noodle-ok: verifying one field once" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a reasoned # noodle-ok still overrides a repeat block" $?
 
 # Shape normalisation: differing literals, URLs and flags are the SAME shape. Given
 # its own state directory so it tests normalisation rather than inheriting counts
@@ -187,12 +198,13 @@ comp_hook "echo a; echo ---; cd /tmp && X=1; echo b; printf c" >/dev/null 2>&1
 comp_hook "echo a; echo ---; cd /tmp && X=1; echo b; printf c" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "separators, cd and assignments are not counted as commands" $?
 
-HEREDOC="python3 - <<'PY'
-a = 1
-b = 2
-c = 3
-d = 4
-PY"
+# (A heredoc fed to an INTERPRETER is its own shape since #6 -- inline-script, tested below; this check is
+# only about the compound count, so it feeds a plain file.)
+HEREDOC="cat > /tmp/nn-notes.txt <<'TXT'
+a; b; c
+d && e
+f | g
+TXT"
 comp_hook "$HEREDOC" >/dev/null 2>&1
 comp_hook "$HEREDOC" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "heredoc body lines are not counted as commands" $?
@@ -218,13 +230,53 @@ print(x, y)
 comp_hook "$MULTI" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "newlines inside a quoted argument are not command separators" $?
 
-comp_hook "date; uptime; ls /a; ls /b; df -h  # noodle-ok" >/dev/null 2>&1
-[ "$?" -eq 0 ]; check "# noodle-ok escapes a compound probe" $?
+comp_hook "date; uptime; ls /a; ls /b; df -h  # noodle-ok: host health snapshot once" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a reasoned # noodle-ok escapes a compound probe" $?
 
 echo '{"compound_probes": "off"}' > "$COMP_HOME/no-noodles.json"
 comp_hook "date; uptime; ls /a; ls /b; df -h" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "compound_probes off: no longer blocks" $?
 rm -rf "$COMP_HOME"
+
+# --- deep inspection: the chain inside a quoted command string (#6, 2026-12-01) ------------------------------
+# The owner's case, verbatim in shape: one ssh call, a four-step chain inside the quotes, presented as a skill.
+DEEP_HOME="$(mktemp -d)"
+deep_hook() {
+	python3 -c "import json,sys; print(json.dumps({'tool_name':'Bash','tool_input':{'command': sys.argv[1]}}))" \
+		"$1" | CLAUDE_CONFIG_DIR="$DEEP_HOME" bash "$HOOK"
+}
+OWNER_CASE="ssh sasha-vps 'cd /srv/projects/money && timeout 180 nice codex exec --skip-git-repo-check \"run it\" 2>&1 | grep -vE \"^\\s*\$\" | tail -14'"
+deep_hook "$OWNER_CASE" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "first remote chain in a project passes (exploration)" $?
+OUT="$(deep_hook "$OWNER_CASE" 2>&1)"
+[ "$?" -eq 2 ] && echo "$OUT" | grep -q "remote-chain"; check "the owner's ssh-wrapped chain is blocked on the repeat as remote-chain" $?
+deep_hook "ssh sasha-vps 'sudo -n bash -c \"systemctl stop x; rm -f /tmp/y; systemctl start x\"'" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "nested sudo bash -c inside ssh is the same shape" $?
+deep_hook "ssh sasha-vps 'tmux ls'" >/dev/null 2>&1; deep_hook "ssh sasha-vps 'tmux ls'" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a single remote command is never a chain, even repeated" $?
+deep_hook "ssh sasha-vps 'bash -s -- status' < scripts/tool.sh" >/dev/null 2>&1; deep_hook "ssh sasha-vps 'bash -s -- status' < scripts/tool.sh" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "running a script file remotely is not a chain" $?
+deep_hook "~/bin/sasha.sh screen money" >/dev/null 2>&1; deep_hook "~/bin/sasha.sh screen money" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a tested script's subcommand is never blocked" $?
+deep_hook "$OWNER_CASE  # noodle-ok" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "a bare waiver does not pass the remote chain" $?
+
+INL="python3 - <<'PY'
+import json
+print(json.dumps({'a': 1}))
+PY"
+deep_hook "$INL" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "first inline program passes" $?
+OUT="$(deep_hook "$INL" 2>&1)"
+[ "$?" -eq 2 ] && echo "$OUT" | grep -q "inline-script"; check "a repeated inline heredoc program is blocked as inline-script" $?
+deep_hook "python3 -c 'print(1)'" >/dev/null 2>&1; deep_hook "python3 -c 'print(2)'" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a one-statement python -c is not an inline script" $?
+deep_hook "python3 scripts/report.py --dry-run" >/dev/null 2>&1; deep_hook "python3 scripts/report.py --dry-run" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "running a script file is never inline-script" $?
+echo '{"remote_chains": "off", "inline_scripts": "off"}' > "$DEEP_HOME/no-noodles.json"
+deep_hook "$OWNER_CASE" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "remote_chains off: no longer blocks (switchable like every rule)" $?
+rm -rf "$DEEP_HOME"
 
 echo ""
 if [ "$FAILS" -eq 0 ]; then

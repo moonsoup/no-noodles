@@ -28,8 +28,14 @@ CMD=$(echo "$INPUT" | python3 -c "import json,sys; print(json.load(sys.stdin).ge
 # only: never affects this rule's own on/off decision below, never blocks.
 ( source "$HOOK_DIR/lib_observe.sh" && risk_observe "$CMD" ) >/dev/null 2>&1
 
-# Explicit override for the rare justified one-off.
-echo "$CMD" | grep -qE '# *noodle-ok' && exit 0
+# Explicit override for the rare justified one-off. Since no-noodles #6 (2026-12-01) a waiver is judged AFTER the
+# shape is known (below): it must state a reason, it is logged, and one shape is waived at most once per project.
+# The old open form (any `# noodle-ok` passes) stays available: {"reasoned_waivers": "off"}.
+WAIVED=0
+echo "$CMD" | grep -qE '# *noodle-ok' && WAIVED=1
+if [ "$WAIVED" -eq 1 ] && [ "$(resolve_state reasoned_waivers "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/reasoned-waivers.state")" = "off" ]; then
+  exit 0
+fi
 
 SHAPE=""
 # curl/wget piped into a parser = ad-hoc API/data probe.
@@ -47,10 +53,26 @@ fi
 # a six-command one-off walked a fuse-ext2 mount and froze every session; neither
 # shape above matched it). Own config key, default on, so it can be switched
 # independently of the original two shapes. A pipeline counts once.
-if [ -z "$SHAPE" ] && [ "$(resolve_state compound_probes "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/compound-probes.state")" = "on" ]; then
-  NCMD=$(printf '%s' "$CMD" | python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from hang_guard import count_commands; print(count_commands(sys.stdin.read()))" "$HOOK_DIR" 2>/dev/null)
+#
+# Deep inspection (no-noodles #6, 2026-12-01): the owner caught commands "wrap[ped] in Bash()" that "look like they
+# are a skill but it's just a wrapper for more noodle" -- `ssh host 'cd x && run | grep | tail'`, `sudo bash -c
+# '...'`, a heredoc program fed to python3/bash -s. The outer line is one command, so the chain inside the quoted
+# string was never counted. hang_guard.inspect looks inside: deep command count, the biggest chain inside any
+# ssh/shell -c string (pipe stages counted), and whether an inline program was typed.
+if [ -z "$SHAPE" ]; then
+  INSPECT=$(printf '%s' "$CMD" | python3 -c "import sys; sys.path.insert(0, sys.argv[1]); from hang_guard import inspect; print(inspect(sys.stdin.read()))" "$HOOK_DIR" 2>/dev/null)
+  read -r NCMD RCHAIN INLINE <<<"${INSPECT:-0 0 0}"
   case "$NCMD" in ''|*[!0-9]*) NCMD=0 ;; esac
-  if [ "$NCMD" -ge "${NO_NOODLES_COMPOUND_MIN:-4}" ]; then
+  case "$RCHAIN" in ''|*[!0-9]*) RCHAIN=0 ;; esac
+  case "$INLINE" in 1) ;; *) INLINE=0 ;; esac
+  CDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  if [ "$RCHAIN" -ge "${NO_NOODLES_REMOTE_MIN:-2}" ] && [ "$(resolve_state remote_chains "$CDIR/remote-chains.state")" = "on" ]; then
+    SHAPE="remote-chain"
+    REASON="a quoted command string (ssh / bash -c / sudo bash -c) running $RCHAIN commands is an ad-hoc multi-step probe on the other side"
+  elif [ "$INLINE" -eq 1 ] && [ "$(resolve_state inline_scripts "$CDIR/inline-scripts.state")" = "on" ]; then
+    SHAPE="inline-script"
+    REASON="a program typed inline (a heredoc fed to an interpreter, or a multi-line -c) is an untested one-off script"
+  elif [ "$NCMD" -ge "${NO_NOODLES_COMPOUND_MIN:-4}" ] && [ "$(resolve_state compound_probes "$CDIR/compound-probes.state")" = "on" ]; then
     SHAPE="compound-probe"
     REASON="a one-off line chaining $NCMD commands is an ad-hoc multi-step probe"
   fi
@@ -74,8 +96,30 @@ SEEN=0
 [ -f "$COUNT_FILE" ] && SEEN=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)
 case "$SEEN" in ''|*[!0-9]*) SEEN=0 ;; esac
 
+if [ "$WAIVED" -eq 1 ] && [ "$SEEN" -ge 1 ]; then
+  # Reasoned waiver: `# noodle-ok: <why, in at least three words>`, logged, once per shape per project. Only
+  # needed on a repeat: a first use passes anyway, so it never spends the project's one waiver.
+  WHY=$(printf '%s' "$CMD" | sed -nE 's/.*#[[:space:]]*noodle-ok:?[[:space:]]*(.*)$/\1/p' | head -1)
+  WAIVER_LOG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/no-noodles/waivers.jsonl"
+  WAIVED_FILE="$COUNT_DIR/${SHAPE}__${PROJECT_KEY}.waived"
+  if [ "$(printf '%s' "$WHY" | wc -w | tr -d ' ')" -lt 3 ]; then
+    echo "NO-NOODLE: $REASON. A '# noodle-ok' waiver must say why, in at least three words ('# noodle-ok: <reason>'), and it is logged for the owner. Better: write the script (with a test) or use a skill's documented command." >&2
+    exit 2
+  fi
+  if [ -f "$WAIVED_FILE" ]; then
+    echo "NO-NOODLE: $REASON. This shape ($SHAPE) was already waived once in this project; a second waiver means it is a script now. Write the script (with a test) and run that." >&2
+    exit 2
+  fi
+  mkdir -p "$(dirname "$WAIVER_LOG")" 2>/dev/null
+  python3 -c "import json,sys,time; print(json.dumps({'ts': int(time.time()), 'shape': sys.argv[1], 'cwd': sys.argv[2], 'reason': sys.argv[3], 'command': sys.argv[4][:300]}))" \
+    "$SHAPE" "${PWD:-}" "$WHY" "$CMD" >> "$WAIVER_LOG" 2>/dev/null
+  : > "$WAIVED_FILE"
+  echo $((SEEN + 1)) > "$COUNT_FILE" 2>/dev/null
+  exit 0
+fi
+
 if [ "$SEEN" -ge 1 ]; then
-  echo "NO-NOODLE: $REASON, and I have seen this shape ($SHAPE) $SEEN time(s) already in this project. One is exploration; twice is a script. Write the script (with a test) and run that, or use a skill's documented command. If this genuinely is a distinct one-off, append '# noodle-ok'. See the no-noodle skill." >&2
+  echo "NO-NOODLE: $REASON, and I have seen this shape ($SHAPE) $SEEN time(s) already in this project. One is exploration; twice is a script. Write the script (with a test) and run that, or use a skill's documented command. If this genuinely is a distinct one-off, append '# noodle-ok: <reason, three words or more>' (logged, once per shape per project). See the no-noodle skill." >&2
   exit 2
 fi
 

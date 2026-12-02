@@ -198,6 +198,136 @@ def count_commands(cmd: str) -> int:
     return n
 
 
+# --- deep inspection (no-noodles #6) -------------------------------------------------
+# Owner, 2026-12-01: commands "wrap[ped] in Bash() ... look like they are a skill but it's just a wrapper for
+# more noodle". The outer line `ssh host '...'` or `sudo bash -c '...'` is one command, so the chain inside the
+# quoted string was never seen. These look inside.
+
+DEEP_PREFIX_WORDS = PREFIX_WORDS | {"ionice", "stdbuf", "runuser", "taskpolicy", "doas"}
+# Flags that take a value, per wrapper (sudo -n is a plain flag; nice -n takes a number).
+PREFIX_ARG_FLAGS = {"sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"},
+                    "nice": {"-n"}, "ionice": {"-c", "-n", "-p"}, "runuser": {"-u", "-g"}, "doas": {"-u"},
+                    "taskpolicy": {"-c", "-d", "-g", "-p"}}
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+SSH_ARG_FLAGS = {"-i", "-o", "-p", "-l", "-F", "-J", "-L", "-R", "-D", "-E", "-b", "-c", "-e", "-m", "-O", "-Q",
+                 "-S", "-W", "-w", "-B", "-I"}
+INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "php", "bash", "sh", "zsh", "osascript"}
+
+
+def _skip_prefixes(toks: list[str]) -> list[str]:
+    """Drop sudo/nice/timeout/env-style wrappers (and their flags/args) to reach the real command."""
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if re.match(r"^\w+=", t):
+            i += 1
+            continue
+        base = os.path.basename(t)
+        if base not in DEEP_PREFIX_WORDS:
+            break
+        i += 1
+        while i < len(toks):
+            a = toks[i]
+            if base == "runuser" and a == "--":
+                i += 1
+                break
+            if a in PREFIX_ARG_FLAGS.get(base, ()):
+                i += 2
+            elif a.startswith("-") or re.match(r"^\d+(\.\d+)?[smhd]?$", a) or re.match(r"^\w+=", a):
+                i += 1
+            else:
+                break
+    return toks[i:]
+
+
+def inner_strings(toks: list[str]) -> list[str]:
+    """Command strings run by this statement on another shell: `bash -c S`, `ssh HOST S...`."""
+    toks = _skip_prefixes(toks)
+    if not toks:
+        return []
+    head = os.path.basename(toks[0])
+    if head in SHELLS:
+        for j, t in enumerate(toks[1:], 1):
+            if t == "-c" or (re.match(r"^-[a-z]*c[a-z]*$", t)):
+                return [toks[j + 1]] if j + 1 < len(toks) else []
+        return []
+    if head == "ssh":
+        j = 1
+        while j < len(toks) and toks[j].startswith("-"):
+            j += 2 if toks[j] in SSH_ARG_FLAGS else 1
+        rest = toks[j + 1:]
+        return [" ".join(rest)] if rest else []
+    return []
+
+
+def _real_stages(cmd: str) -> int:
+    """Commands in a string, counting every pipeline stage (cd/echo/assignments excluded)."""
+    n = 0
+    for toks in _statements(cmd, split_pipes=True):
+        words = [t for t in _skip_prefixes(toks) if not re.match(r"^\w+=", t)]
+        if words and os.path.basename(words[0]) not in TRIVIAL_WORDS:
+            n += 1
+    return n
+
+
+def remote_chain(cmd: str, depth: int = 0) -> int:
+    """The largest command count found inside any ssh / shell -c string (0 when there is none)."""
+    best = 0
+    for toks in _statements(cmd, split_pipes=True):
+        for s in inner_strings(toks):
+            best = max(best, _real_stages(s))
+            if depth < 3:
+                best = max(best, remote_chain(s, depth + 1))
+    return best
+
+
+def count_deep(cmd: str) -> int:
+    """count_commands, plus the commands inside every ssh / shell -c string."""
+    n = count_commands(cmd)
+    for toks in _statements(cmd, split_pipes=True):
+        for s in inner_strings(toks):
+            n += count_deep(s) if s != cmd else 0
+    return n
+
+
+def inline_script(cmd: str) -> bool:
+    """A program typed inline: a heredoc fed to an interpreter (python3 - <<, bash -s <<, ssh H 'bash -s' <<),
+    or a `-c`/`-e` body of three or more lines or statements."""
+    body = MARKER_RE.sub("", cmd)
+    for line in body.split("\n"):
+        m = re.search(r"<<-?\s*['\"]?\w+['\"]?", line)
+        if not m:
+            continue
+        head = line[:m.start()]
+        try:
+            toks = shlex.split(head, comments=True)
+        except ValueError:
+            toks = head.split()
+        toks = _skip_prefixes(toks)
+        if toks and os.path.basename(toks[0]) == "ssh":
+            inner = inner_strings(toks)
+            toks = _skip_prefixes(shlex.split(inner[0])) if inner else []
+        if toks and os.path.basename(toks[0]).rstrip("0123456789.") in INTERPRETERS | {"python"}:
+            if os.path.basename(toks[0]) in SHELLS and "-s" not in toks and len(toks) > 1:
+                continue  # `bash script.sh <<EOF` feeds input to a script, it is not an inline program
+            return True
+    for toks in _statements(cmd, split_pipes=True):
+        toks = _skip_prefixes(toks)
+        if not toks or os.path.basename(toks[0]).rstrip("0123456789.") not in INTERPRETERS | {"python"}:
+            continue
+        for j, t in enumerate(toks[1:], 1):
+            if t in ("-c", "-e") and j + 1 < len(toks):
+                prog = toks[j + 1]
+                if len([x for x in prog.split("\n") if x.strip()]) >= 3 or prog.count(";") >= 2:
+                    return True
+    return False
+
+
+def inspect(cmd: str) -> str:
+    """One line for no_noodle.sh: '<count_deep> <remote_chain> <inline_script 0|1>'."""
+    return f"{count_deep(cmd)} {remote_chain(cmd)} {int(inline_script(cmd))}"
+
+
 def _is_walk(toks: list[str]) -> bool:
     i = 0
     # Skip assignments, wrapper words (sudo, timeout, ...), their flags, and a
