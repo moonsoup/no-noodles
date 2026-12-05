@@ -107,6 +107,17 @@ def test_steps_a_weak_one_word_match_is_not_found(tmp_path):
     assert r.returncode == 1  # 'backup' alone covers 1 of 4 words
 
 
+def test_a_new_skill_is_found_at_once_not_after_an_hour(tmp_path):
+    run = setup(tmp_path)
+    assert run("search", "lean").stdout.strip() == "(no matching skill)"
+    import time
+    time.sleep(1.1)  # mtime resolution
+    s = tmp_path / "cfg" / "skills" / "lean-check"
+    s.mkdir()
+    (s / "SKILL.md").write_text("---\nname: lean-check\ndescription: Prove the rule in Lean\n---\n")
+    assert run("search", "lean").stdout.startswith("lean-check:")
+
+
 def test_old_search_unchanged(tmp_path):
     run, _ = steps_env(tmp_path, "x  y\n")
     assert run("search", "backup").stdout.splitlines()[0].startswith("ies-backup:")

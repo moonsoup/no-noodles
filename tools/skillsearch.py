@@ -92,11 +92,26 @@ def build():
     return out
 
 
+def newest_skill_change():
+    """Latest modification time of any skill file (or its folder, for added/removed skills)."""
+    newest = 0.0
+    for root in ROOTS:
+        if not os.path.isdir(root):
+            continue
+        for path in skill_files(root):
+            try:
+                newest = max(newest, os.path.getmtime(path), os.path.getmtime(os.path.dirname(path)))
+            except OSError:
+                pass
+    return newest
+
+
 def load():
     try:
         with open(INDEX, encoding="utf-8") as fh:
             data = json.load(fh)
-        if time.time() - data.get("built", 0) < MAX_AGE:
+        built = data.get("built", 0)
+        if time.time() - built < MAX_AGE and newest_skill_change() <= built:
             return data["skills"]
     except (OSError, ValueError, KeyError):
         pass
