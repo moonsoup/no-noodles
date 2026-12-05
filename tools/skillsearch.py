@@ -6,6 +6,15 @@
   skillsearch.py show NAME             one skill's description, the tools it may use and the commands it runs,
                                        WITHOUT its body text
   --spindle                            (search) also list matching code from the spindlebox index, if installed
+  --steps WORDS...                     owner's stepped search (2026-12-05): one call, context stays small
+                                         1. skills + learned hits: a good match -> "FOUND (1 skills)", exit 0
+                                         2. else spindlebox --all-projects: hits -> saved to the learned file so
+                                            step 1 finds them next time -> "FOUND (2 code, learned)", exit 0
+                                         3. else "NOT FOUND", exit 1, and the miss is logged (repeated misses =
+                                            something worth building)
+                                       A good match covers at least half the search words.
+                                       Learned: SKILLSEARCH_LEARNED or ~/.cache/skillsearch/learned.json;
+                                       misses: SKILLSEARCH_MISSES or ~/.cache/skillsearch/misses.log.
 
 Skills are found under each config dir's skills/ (SKILL.md) and commands/ (*.md), plugins included.
 Roots: SKILLSEARCH_ROOTS (colon separated) or ~/.claude and ~/.claude-ies. Index: SKILLSEARCH_INDEX or
@@ -110,6 +119,68 @@ def search(words, spindle=False, limit=15):
     return lines or ["(no matching skill)"]
 
 
+LEARNED = os.environ.get("SKILLSEARCH_LEARNED", f"{HOME}/.cache/skillsearch/learned.json")
+MISSES = os.environ.get("SKILLSEARCH_MISSES", f"{HOME}/.cache/skillsearch/misses.log")
+
+
+def learned():
+    try:
+        with open(LEARNED, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return []
+
+
+def covered(e, words):
+    text = (e["name"] + " " + e["description"] + " " + " ".join(e.get("words", []))).lower()
+    return sum(w in text for w in words)
+
+
+def spindle_hits(words, limit):
+    if not shutil.which("spindlebox"):
+        return None
+    try:
+        r = subprocess.run(["spindlebox", "search", " ".join(words), "--all-projects"], capture_output=True,
+                           text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = [ln.rstrip() for ln in r.stdout.splitlines() if ln.strip()]
+    if r.returncode != 0 or not lines or re.match(r"(?i)^(no |0 )", lines[0]):
+        return []
+    return lines[:limit]
+
+
+def steps(words, limit=10):
+    words = [w.lower() for w in words if len(w) > 1]
+    need = max(1, (len(words) + 1) // 2)
+    pool = [dict(e, kind="skill") for e in load()] + [dict(e, kind="learned") for e in learned()]
+    hits = sorted(((covered(e, words), score(e, words), e) for e in pool), key=lambda x: (-x[0], -x[1], x[2]["name"]))
+    good = [e for c, s, e in hits if c >= need][:limit]
+    if good:
+        return 0, ["FOUND (1 skills)"] + [f"{e['name']}: {e['description'][:160]}" for e in good]
+    code = spindle_hits(words, limit)
+    if code:
+        known = learned()
+        names = {e["name"] for e in known}
+        for ln in code:
+            name = "code:" + ln.split()[0]
+            if name not in names:
+                known.append({"name": name, "description": ln[:200], "words": words})
+                names.add(name)
+        os.makedirs(os.path.dirname(LEARNED), exist_ok=True)
+        tmp = LEARNED + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(known, fh)
+        os.replace(tmp, LEARNED)
+        return 0, ["FOUND (2 code, learned for next time)"] + code
+    os.makedirs(os.path.dirname(MISSES), exist_ok=True)
+    with open(MISSES, "a", encoding="utf-8") as fh:
+        fh.write(time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()) + "\t" + " ".join(words) + "\n")
+    why = "spindlebox is not installed" if code is None else "no code matches either"
+    return 1, [f"NOT FOUND: no skill covers '{' '.join(words)}' and {why}. Build it (check-before-build), "
+               "then carry on."]
+
+
 def show(name):
     for e in load():
         if e["name"] == name:
@@ -123,6 +194,14 @@ def show(name):
 def main(argv):
     spindle = "--spindle" in argv
     argv = [a for a in argv if a != "--spindle"]
+    if "--steps" in argv:
+        words = [a for a in argv if a not in ("--steps", "search")]
+        if not words:
+            print("usage: skillsearch.py --steps WORDS...", file=sys.stderr)
+            return 2
+        rc, lines = steps(words)
+        print("\n".join(lines))
+        return rc
     if argv[:1] == ["index"] and len(argv) == 1:
         print(f"indexed {len(build())} skills -> {INDEX}")
     elif argv[:1] == ["search"] and len(argv) > 1:

@@ -52,6 +52,66 @@ def test_show_gives_tools_and_commands_but_not_the_body(tmp_path):
     assert run("show", "none").stdout.strip() == "(no skill named none)"
 
 
+def steps_env(tmp, spindle_out=None):
+    """A runner with a fake spindlebox on PATH (or none) and private learned/misses files."""
+    run = setup(tmp)
+    bin_dir = tmp / "bin"
+    bin_dir.mkdir()
+    if spindle_out is not None:
+        f = bin_dir / "spindlebox"
+        f.write_text("#!/bin/sh\necho \"$*\" >> \"$SPINDLE_LOG\"\nprintf '%s' \"$SPINDLE_OUT\"\n")
+        f.chmod(0o755)
+    env = dict(os.environ, SKILLSEARCH_ROOTS=str(tmp / "cfg"), SKILLSEARCH_INDEX=str(tmp / "idx.json"),
+               SKILLSEARCH_LEARNED=str(tmp / "learned.json"), SKILLSEARCH_MISSES=str(tmp / "misses.log"),
+               SPINDLE_OUT=spindle_out or "", SPINDLE_LOG=str(tmp / "spindle.log"),
+               PATH=f"{bin_dir}:/usr/bin:/bin")
+    return lambda *a: subprocess.run([sys.executable, str(TOOL), *a], env=env, capture_output=True, text=True), run
+
+
+def test_steps_1_finds_a_skill_without_touching_spindlebox(tmp_path):
+    run, _ = steps_env(tmp_path, "x.y.z  some code\n")
+    r = run("--steps", "backup", "drive")
+    assert r.returncode == 0 and r.stdout.splitlines()[0] == "FOUND (1 skills)"
+    assert "ies-backup:" in r.stdout and not (tmp_path / "spindle.log").exists()
+
+
+def test_steps_2_finds_code_learns_it_and_step_1_finds_it_next_time(tmp_path):
+    run, _ = steps_env(tmp_path, "pocket.deploy.helper  deploy a reviewed build\n")
+    r = run("--steps", "reviewed", "build", "deploy")
+    assert r.returncode == 0 and r.stdout.startswith("FOUND (2 code, learned for next time)")
+    assert "pocket.deploy.helper" in r.stdout
+    again = run("--steps", "reviewed", "build", "deploy")
+    assert again.stdout.splitlines()[0] == "FOUND (1 skills)" and "code:pocket.deploy.helper" in again.stdout
+    assert (tmp_path / "spindle.log").read_text().count("\n") == 1  # second time never asked spindlebox
+    run("--steps", "reviewed", "build", "deploy")
+    import json
+    assert len(json.loads((tmp_path / "learned.json").read_text())) == 1  # never stored twice
+
+
+def test_steps_3_not_found_fails_and_logs_the_miss(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "qqqq", "zzzz")
+    assert r.returncode == 1 and r.stdout.startswith("NOT FOUND") and "no code matches" in r.stdout
+    assert "qqqq zzzz" in (tmp_path / "misses.log").read_text()
+
+
+def test_steps_without_spindlebox_says_so(tmp_path):
+    run, _ = steps_env(tmp_path, None)
+    r = run("--steps", "qqqq")
+    assert r.returncode == 1 and "spindlebox is not installed" in r.stdout
+
+
+def test_steps_a_weak_one_word_match_is_not_found(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "backup", "kubernetes", "terraform", "helm")
+    assert r.returncode == 1  # 'backup' alone covers 1 of 4 words
+
+
+def test_old_search_unchanged(tmp_path):
+    run, _ = steps_env(tmp_path, "x  y\n")
+    assert run("search", "backup").stdout.splitlines()[0].startswith("ies-backup:")
+
+
 def test_bad_usage(tmp_path):
     run = setup(tmp_path)
     assert run().returncode == 2 and run("search").returncode == 2 and run("show").returncode == 2
