@@ -107,6 +107,60 @@ def test_steps_a_weak_one_word_match_is_not_found(tmp_path):
     assert r.returncode == 1  # 'backup' alone covers 1 of 4 words
 
 
+def test_not_found_lists_near_misses(tmp_path):
+    # owner 2026-12-07: a 7-word search hid auth0-setup (3 of 7 words) behind a flat NOT FOUND
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "backup", "kubernetes", "terraform", "helm")
+    assert r.returncode == 1 and r.stdout.startswith("NOT FOUND")
+    assert "NEAR ies-backup (covers 1 of 4):" in r.stdout
+
+
+def test_not_found_without_any_overlap_has_no_near_lines(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    assert "NEAR" not in run("--steps", "qqqq", "zzzz").stdout
+
+
+def test_cover_slider_loosens_the_bar(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "--cover", "0.25", "backup", "kubernetes", "terraform", "helm")
+    assert r.returncode == 0 and r.stdout.splitlines()[0] == "FOUND (1 skills)" and "ies-backup:" in r.stdout
+
+
+def test_cover_slider_can_tighten_the_bar(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    assert run("--steps", "backup", "drive", "kubernetes").returncode == 0      # 2 of 3 meets half
+    assert run("--steps", "--cover", "1", "backup", "drive", "kubernetes").returncode == 1
+
+
+def test_cover_slider_has_no_float_rounding_error(tmp_path):
+    # 10 words x 0.3 is 3.0000000000000004 in floating point; the bar must be 3, not 4
+    run, _ = steps_env(tmp_path, "")
+    words = ["backup", "drive", "site"] + [f"q{i}x" for i in range(7)]
+    r = run("--steps", "--cover", "0.3", *words)
+    assert r.returncode == 0 and "ies-backup:" in r.stdout
+
+
+def test_a_word_inside_another_word_does_not_count(tmp_path):
+    # 2026-12-07: "sign" matched "design", so unrelated skills crowded the NEAR list
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "ploy")  # inside "deploy", not the start of a word
+    assert r.returncode == 1 and "NEAR" not in r.stdout
+    assert run("--steps", "deplo").returncode == 0  # the start of a word still counts
+
+
+def test_filler_words_do_not_dilute_the_bar(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    r = run("--steps", "backup", "in", "the")  # only 'backup' carries meaning
+    assert r.returncode == 0 and "ies-backup:" in r.stdout
+
+
+def test_cover_slider_bad_values_are_usage_errors(tmp_path):
+    run, _ = steps_env(tmp_path, "")
+    for bad in ("0", "1.5", "x"):
+        assert run("--steps", "--cover", bad, "backup").returncode == 2
+    assert run("--steps", "backup", "--cover").returncode == 2
+
+
 def test_a_new_skill_is_found_at_once_not_after_an_hour(tmp_path):
     run = setup(tmp_path)
     assert run("search", "lean").stdout.strip() == "(no matching skill)"
