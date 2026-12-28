@@ -1,128 +1,44 @@
-"""tools/skillsearch.py against a throwaway config dir."""
+"""tools/skillsearch.py only passes the call on to SPI+N Dex (its own repository, with its own tests)."""
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 
 TOOL = pathlib.Path(__file__).resolve().parents[1] / "tools" / "skillsearch.py"
 
 
-def setup(tmp):
-    root = tmp / "cfg"
-    s = root / "skills" / "ies-backup"
-    s.mkdir(parents=True)
-    (s / "SKILL.md").write_text("---\nname: ies-backup\ndescription: Back up one IES site to Drive\n"
-                                "allowed-tools: Bash(bash /x/backup.sh*) Read\n---\n## Run\n!`bash /x/backup.sh`\n"
-                                "SECRET BODY TEXT\n")
-    c = root / "commands"
-    c.mkdir()
-    (c / "deploy-site.md").write_text("Deploy the site from main\n\nsteps...\n")
-    p = root / "plugins" / "x" / "skills" / "mail-check"
-    p.mkdir(parents=True)
-    (p / "SKILL.md").write_text("---\nname: mail-check\ndescription: Check mail delivery for alerts\n---\nbody\n")
-    (root / "projects" / "junk" / "skills" / "nope").mkdir(parents=True)
-    (root / "projects" / "junk" / "skills" / "nope" / "SKILL.md").write_text("---\nname: nope\n---\n")
-    env = dict(os.environ, SKILLSEARCH_ROOTS=str(root), SKILLSEARCH_INDEX=str(tmp / "idx.json"))
-    return lambda *a: subprocess.run([sys.executable, str(TOOL), *a], env=env, capture_output=True, text=True)
+def fake_dex(folder, says):
+    (folder / "tools").mkdir(parents=True)
+    (folder / "tools" / "skillsearch.py").write_text(f"import sys\nprint({says!r}, sys.argv[1:])\nsys.exit(1)\n")
 
 
-def test_index_finds_skills_commands_and_plugins_not_project_data(tmp_path):
-    run = setup(tmp_path)
-    r = run("index")
-    assert r.returncode == 0 and r.stdout.startswith("indexed 3 skills")
+def run(tmp, *args, **env):
+    old = tmp / "repos" / "no-noodles" / "tools" / "skillsearch.py"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(TOOL, old)
+    clean = {k: v for k, v in os.environ.items() if k != "SPI_N_DEX"}
+    return subprocess.run([sys.executable, str(old), *args], env={**clean, "HOME": str(tmp / "home"), **env},
+                          capture_output=True, text=True)
 
 
-def test_search_ranks_by_name_then_description(tmp_path):
-    run = setup(tmp_path)
-    out = run("search", "backup").stdout.splitlines()
-    assert out[0] == "ies-backup: Back up one IES site to Drive"
-    assert run("search", "mail", "alerts").stdout.splitlines()[0].startswith("mail-check:")
-    assert run("search", "deploy").stdout.startswith("deploy-site: Deploy the site from main")
-    assert run("search", "zzzz").stdout.strip() == "(no matching skill)"
-    assert run("backup").stdout.splitlines()[0].startswith("ies-backup:")  # bare words mean search
+def test_passes_arguments_and_exit_code_to_the_repo_beside_it(tmp_path):
+    fake_dex(tmp_path / "repos" / "spi-n-dex", "beside")
+    r = run(tmp_path, "--steps", "--cover", "0.3", "two words")
+    assert r.returncode == 1 and r.stdout.strip() == "beside ['--steps', '--cover', '0.3', 'two words']"
 
 
-def test_show_gives_tools_and_commands_but_not_the_body(tmp_path):
-    run = setup(tmp_path)
-    out = run("show", "ies-backup").stdout
-    assert "description: Back up one IES site to Drive" in out
-    assert "tools: Bash(bash /x/backup.sh*), Read" in out and "runs: bash /x/backup.sh" in out
-    assert "SECRET BODY TEXT" not in out
-    assert run("show", "mail-check").stdout.count("tools: (not limited)") == 1
-    assert run("show", "none").stdout.strip() == "(no skill named none)"
+def test_the_named_folder_comes_first(tmp_path):
+    fake_dex(tmp_path / "repos" / "spi-n-dex", "beside")
+    fake_dex(tmp_path / "else", "named")
+    assert run(tmp_path, "x", SPI_N_DEX=str(tmp_path / "else")).stdout.startswith("named")
 
 
-def steps_env(tmp, spindle_out=None):
-    """A runner with a fake spindlebox on PATH (or none) and private learned/misses files."""
-    run = setup(tmp)
-    bin_dir = tmp / "bin"
-    bin_dir.mkdir()
-    if spindle_out is not None:
-        f = bin_dir / "spindlebox"
-        f.write_text("#!/bin/sh\necho \"$*\" >> \"$SPINDLE_LOG\"\nprintf '%s' \"$SPINDLE_OUT\"\n")
-        f.chmod(0o755)
-    env = dict(os.environ, SKILLSEARCH_ROOTS=str(tmp / "cfg"), SKILLSEARCH_INDEX=str(tmp / "idx.json"),
-               SKILLSEARCH_LEARNED=str(tmp / "learned.json"), SKILLSEARCH_MISSES=str(tmp / "misses.log"),
-               SPINDLE_OUT=spindle_out or "", SPINDLE_LOG=str(tmp / "spindle.log"),
-               PATH=f"{bin_dir}:/usr/bin:/bin")
-    return lambda *a: subprocess.run([sys.executable, str(TOOL), *a], env=env, capture_output=True, text=True), run
+def test_the_home_checkout_is_found_last(tmp_path):
+    fake_dex(tmp_path / "home" / "Software" / "spi-n-dex", "home")
+    assert run(tmp_path, "x").stdout.startswith("home")
 
 
-def test_steps_1_finds_a_skill_without_touching_spindlebox(tmp_path):
-    run, _ = steps_env(tmp_path, "x.y.z  some code\n")
-    r = run("--steps", "backup", "drive")
-    assert r.returncode == 0 and r.stdout.splitlines()[0] == "FOUND (1 skills)"
-    assert "ies-backup:" in r.stdout and not (tmp_path / "spindle.log").exists()
-
-
-def test_steps_2_finds_code_learns_it_and_step_1_finds_it_next_time(tmp_path):
-    run, _ = steps_env(tmp_path, "pocket.deploy.helper  deploy a reviewed build\n")
-    r = run("--steps", "reviewed", "build", "deploy")
-    assert r.returncode == 0 and r.stdout.startswith("FOUND (2 code, learned for next time)")
-    assert "pocket.deploy.helper" in r.stdout
-    again = run("--steps", "reviewed", "build", "deploy")
-    assert again.stdout.splitlines()[0] == "FOUND (1 skills)" and "code:pocket.deploy.helper" in again.stdout
-    assert (tmp_path / "spindle.log").read_text().count("\n") == 1  # second time never asked spindlebox
-    run("--steps", "reviewed", "build", "deploy")
-    import json
-    assert len(json.loads((tmp_path / "learned.json").read_text())) == 1  # never stored twice
-
-
-def test_steps_3_not_found_fails_and_logs_the_miss(tmp_path):
-    run, _ = steps_env(tmp_path, "")
-    r = run("--steps", "qqqq", "zzzz")
-    assert r.returncode == 1 and r.stdout.startswith("NOT FOUND") and "no code matches" in r.stdout
-    assert "qqqq zzzz" in (tmp_path / "misses.log").read_text()
-
-
-def test_steps_without_spindlebox_says_so(tmp_path):
-    run, _ = steps_env(tmp_path, None)
-    r = run("--steps", "qqqq")
-    assert r.returncode == 1 and "spindlebox is not installed" in r.stdout
-
-
-def test_steps_a_weak_one_word_match_is_not_found(tmp_path):
-    run, _ = steps_env(tmp_path, "")
-    r = run("--steps", "backup", "kubernetes", "terraform", "helm")
-    assert r.returncode == 1  # 'backup' alone covers 1 of 4 words
-
-
-def test_a_new_skill_is_found_at_once_not_after_an_hour(tmp_path):
-    run = setup(tmp_path)
-    assert run("search", "lean").stdout.strip() == "(no matching skill)"
-    import time
-    time.sleep(1.1)  # mtime resolution
-    s = tmp_path / "cfg" / "skills" / "lean-check"
-    s.mkdir()
-    (s / "SKILL.md").write_text("---\nname: lean-check\ndescription: Prove the rule in Lean\n---\n")
-    assert run("search", "lean").stdout.startswith("lean-check:")
-
-
-def test_old_search_unchanged(tmp_path):
-    run, _ = steps_env(tmp_path, "x  y\n")
-    assert run("search", "backup").stdout.splitlines()[0].startswith("ies-backup:")
-
-
-def test_bad_usage(tmp_path):
-    run = setup(tmp_path)
-    assert run().returncode == 2 and run("search").returncode == 2 and run("show").returncode == 2
+def test_without_it_says_where_to_get_it(tmp_path):
+    r = run(tmp_path, "x")
+    assert r.returncode == 3 and "moonsoup/spi-n-dex" in r.stderr and r.stdout == ""

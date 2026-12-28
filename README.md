@@ -62,6 +62,10 @@ Blocks (exit 2) any `Write` tool call that **creates** (not overwrites) a script
 
 Escape hatch for a genuinely new, unrelated capability: include `# build-ok: <reason>` (or `// build-ok: <reason>`) anywhere in the new file's content.
 
+**Look first with [SPI+N Dex](https://github.com/moonsoup/spi-n-dex)**, a subproduct of SPIndlebox: a few words find the skill or
+the code that already does the job, without loading any of it into context. It is its own repository. `tools/skillsearch.py`
+here only passes calls on to it, from `$SPI_N_DEX`, a `spi-n-dex` folder next to this one, or `~/Software/spi-n-dex`.
+
 Both hooks exempt themselves automatically for non-matching tool calls and for test files (`test_*.py`, `*_test.py`, `*.test.js`, `*.test.ts`), so pairing a justified new script with its test doesn't require the marker twice.
 
 ## Install
@@ -126,6 +130,8 @@ hooks/
 skills/
   no-noodle.md           # the full four-rule doc, invoked by name or when told "stop noodling"
   noodle-options.md      # /noodle-options -- configure per-project or global preference
+tools/
+  skillsearch.py         # passes calls on to SPI+N Dex (moonsoup/spi-n-dex)
 tests/
   test_no_noodle.sh
   test_check_before_build.sh
