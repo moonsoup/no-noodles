@@ -22,8 +22,28 @@ def setup(tmp):
     (p / "SKILL.md").write_text("---\nname: mail-check\ndescription: Check mail delivery for alerts\n---\nbody\n")
     (root / "projects" / "junk" / "skills" / "nope").mkdir(parents=True)
     (root / "projects" / "junk" / "skills" / "nope" / "SKILL.md").write_text("---\nname: nope\n---\n")
-    env = dict(os.environ, SKILLSEARCH_ROOTS=str(root), SKILLSEARCH_INDEX=str(tmp / "idx.json"))
+    env = dict(os.environ, SKILLSEARCH_ROOTS=str(root), SKILLSEARCH_INDEX=str(tmp / "idx.json"),
+               SKILLSEARCH_LAST=str(tmp / "mark" / "last-search"))
     return lambda *a: subprocess.run([sys.executable, str(TOOL), *a], env=env, capture_output=True, text=True)
+
+
+def test_every_search_leaves_a_mark_for_the_check_first_gate(tmp_path):
+    run = setup(tmp_path)
+    mark = tmp_path / "mark" / "last-search"
+    run("index")
+    run("show", "ies-backup")
+    assert not mark.exists()  # building the index or showing one skill is not a search
+    for args in (("search", "backup"), ("backup",), ("--steps", "backup"), ("search", "zzzz")):
+        run(*args)
+        assert mark.exists(), args
+        mark.unlink()
+
+
+def test_a_mark_that_cannot_be_written_never_fails_the_search(tmp_path):
+    run = setup(tmp_path)
+    (tmp_path / "mark").write_text("a file where the folder should be")
+    r = run("search", "backup")
+    assert r.returncode == 0 and r.stdout.startswith("ies-backup:")
 
 
 def test_index_finds_skills_commands_and_plugins_not_project_data(tmp_path):
@@ -63,6 +83,7 @@ def steps_env(tmp, spindle_out=None):
         f.chmod(0o755)
     env = dict(os.environ, SKILLSEARCH_ROOTS=str(tmp / "cfg"), SKILLSEARCH_INDEX=str(tmp / "idx.json"),
                SKILLSEARCH_LEARNED=str(tmp / "learned.json"), SKILLSEARCH_MISSES=str(tmp / "misses.log"),
+               SKILLSEARCH_LAST=str(tmp / "last-search"),
                SPINDLE_OUT=spindle_out or "", SPINDLE_LOG=str(tmp / "spindle.log"),
                PATH=f"{bin_dir}:/usr/bin:/bin")
     return lambda *a: subprocess.run([sys.executable, str(TOOL), *a], env=env, capture_output=True, text=True), run

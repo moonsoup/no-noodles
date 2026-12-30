@@ -19,6 +19,8 @@
 Skills are found under each config dir's skills/ (SKILL.md) and commands/ (*.md), plugins included.
 Roots: SKILLSEARCH_ROOTS (colon separated) or ~/.claude and ~/.claude-ies. Index: SKILLSEARCH_INDEX or
 ~/.cache/skillsearch/index.json. Search and show rebuild the index when it is missing or older than 1 hour.
+Every search (not index, not show) touches SKILLSEARCH_LAST or ~/.cache/skillsearch/last-search: that is how the
+check-first gate (hooks/check_first_gate.sh) knows that somebody looked before building.
 """
 import json
 import os
@@ -31,6 +33,7 @@ import time
 HOME = os.path.expanduser("~")
 ROOTS = [p for p in os.environ.get("SKILLSEARCH_ROOTS", f"{HOME}/.claude:{HOME}/.claude-ies").split(":") if p]
 INDEX = os.environ.get("SKILLSEARCH_INDEX", f"{HOME}/.cache/skillsearch/index.json")
+LAST = os.environ.get("SKILLSEARCH_LAST", f"{HOME}/.cache/skillsearch/last-search")
 MAX_AGE = 3600
 SKIP = {".git", "node_modules", "cache", "projects", "todos", "shell-snapshots", "statsig", "sessions"}
 
@@ -206,6 +209,16 @@ def show(name):
     return [f"(no skill named {name})"]
 
 
+def mark_search():
+    """Leave the time of this search for the check-first gate; a search never fails over it."""
+    try:
+        os.makedirs(os.path.dirname(LAST) or ".", exist_ok=True)
+        with open(LAST, "w", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%dT%H:%M:%SZ\n", time.gmtime()))
+    except OSError:
+        pass
+
+
 def main(argv):
     spindle = "--spindle" in argv
     argv = [a for a in argv if a != "--spindle"]
@@ -215,14 +228,17 @@ def main(argv):
             print("usage: skillsearch.py --steps WORDS...", file=sys.stderr)
             return 2
         rc, lines = steps(words)
+        mark_search()
         print("\n".join(lines))
         return rc
     if argv[:1] == ["index"] and len(argv) == 1:
         print(f"indexed {len(build())} skills -> {INDEX}")
     elif argv[:1] == ["search"] and len(argv) > 1:
         print("\n".join(search(argv[1:], spindle)))
+        mark_search()
     elif argv and argv[0] not in ("index", "search", "show"):  # bare words mean search
         print("\n".join(search(argv, spindle)))
+        mark_search()
     elif argv[:1] == ["show"] and len(argv) == 2:
         print("\n".join(show(argv[1])))
     else:

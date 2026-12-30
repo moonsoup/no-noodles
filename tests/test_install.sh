@@ -43,6 +43,8 @@ RC=$?
 [ -f "$FAKE_CLAUDE/hooks/hang_guard.py" ]; check "hang_guard.py installed" $?
 [ -f "$FAKE_CLAUDE/hooks/tool_home.py" ]; check "tool_home.py installed (placement, v1.2.0)" $?
 [ -x "$FAKE_CLAUDE/hooks/ask_gate.sh" ]; check "ask_gate.sh installed and executable (v1.3.0)" $?
+[ -x "$FAKE_CLAUDE/hooks/browser_gate.sh" ]; check "browser_gate.sh installed and executable (v1.4.0)" $?
+[ -x "$FAKE_CLAUDE/hooks/check_first_gate.sh" ]; check "check_first_gate.sh installed and executable (v1.4.0)" $?
 [ -f "$FAKE_CLAUDE/skills/no-noodle.md" ]; check "skill doc installed" $?
 [ -f "$FAKE_CLAUDE/skills/noodle-options.md" ]; check "noodle-options skill installed" $?
 
@@ -87,8 +89,10 @@ assert any('check_before_build.sh' in c for c in cmds), 'check_before_build.sh n
 assert any('risk_gate.sh' in c for c in cmds), 'risk_gate.sh not registered'
 assert any('hang_guard.sh' in c for c in cmds), 'hang_guard.sh not registered'
 assert any('ask_gate.sh' in c for c in cmds), 'ask_gate.sh not registered'
+assert any('browser_gate.sh' in c for c in cmds), 'browser_gate.sh not registered'
+assert any('check_first_gate.sh' in c for c in cmds), 'check_first_gate.sh not registered'
 "
-[ "$?" -eq 0 ]; check "all hooks (incl. ask_gate) registered in settings.json" $?
+[ "$?" -eq 0 ]; check "all hooks (incl. ask, browser and check-first gate) registered in settings.json" $?
 
 # --- real incident (2026-07-16): hook commands must use the RESOLVED
 # CLAUDE_CONFIG_DIR, not a hardcoded ~/.claude -- otherwise `~` expands to
@@ -111,6 +115,8 @@ assert any(c == 'bash $FAKE_CLAUDE3/hooks/no_noodle.sh' for c in cmds), f'no_noo
 assert any(c == 'bash $FAKE_CLAUDE3/hooks/check_before_build.sh' for c in cmds), f'check_before_build.sh command does not use resolved CLAUDE_CONFIG_DIR: {cmds}'
 assert any(c == 'bash $FAKE_CLAUDE3/hooks/risk_gate.sh' for c in cmds), f'risk_gate.sh command does not use resolved CLAUDE_CONFIG_DIR: {cmds}'
 assert any(c == 'bash $FAKE_CLAUDE3/hooks/hang_guard.sh' for c in cmds), f'hang_guard.sh command does not use resolved CLAUDE_CONFIG_DIR: {cmds}'
+assert any(c == 'bash $FAKE_CLAUDE3/hooks/browser_gate.sh' for c in cmds), f'browser_gate.sh command does not use resolved CLAUDE_CONFIG_DIR: {cmds}'
+assert any(c == 'bash $FAKE_CLAUDE3/hooks/check_first_gate.sh' for c in cmds), f'check_first_gate.sh command does not use resolved CLAUDE_CONFIG_DIR: {cmds}'
 "
 [ "$?" -eq 0 ]; check "hook commands use the resolved CLAUDE_CONFIG_DIR, not a hardcoded ~/.claude" $?
 
@@ -123,6 +129,8 @@ cmds = [h.get('command','') for g in data['hooks']['PreToolUse'] for h in g.get(
 assert cmds.count([c for c in cmds if 'no_noodle.sh' in c][0]) == 1, 'no_noodle.sh duplicated'
 assert cmds.count([c for c in cmds if 'check_before_build.sh' in c][0]) == 1, 'check_before_build.sh duplicated'
 assert cmds.count([c for c in cmds if 'risk_gate.sh' in c][0]) == 1, 'risk_gate.sh duplicated'
+assert len([c for c in cmds if 'browser_gate.sh' in c]) == 1, 'browser_gate.sh duplicated'
+assert len([c for c in cmds if 'check_first_gate.sh' in c]) == 1, 'check_first_gate.sh duplicated'
 "
 [ "$?" -eq 0 ]; check "re-running install does not duplicate hook registrations" $?
 
@@ -168,6 +176,14 @@ cmds = [h.get('command','') for g in json.load(open('$FAKE_CLAUDE/settings.json'
 assert not any('ask_gate.sh' in c for c in cmds)
 "
 check "ask_gate.sh unregistered on uninstall" $?
+[ ! -f "$FAKE_CLAUDE/hooks/browser_gate.sh" ]; check "browser_gate.sh removed" $?
+[ ! -f "$FAKE_CLAUDE/hooks/check_first_gate.sh" ]; check "check_first_gate.sh removed" $?
+python3 -c "
+import json
+cmds = [h.get('command','') for g in json.load(open('$FAKE_CLAUDE/settings.json'))['hooks']['PreToolUse'] for h in g.get('hooks',[])]
+assert not any('browser_gate.sh' in c or 'check_first_gate.sh' in c for c in cmds)
+"
+check "browser_gate.sh and check_first_gate.sh unregistered on uninstall" $?
 [ -f "$FAKE_CLAUDE/no-noodles/observations.jsonl" ]; check "uninstall preserves accumulated observations.jsonl (not disposable state)" $?
 # The stamp describes what IS installed, so uninstalling must clear it — leaving a
 # version behind would claim the package is present when it isn't, which is the
