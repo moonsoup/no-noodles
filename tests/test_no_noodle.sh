@@ -278,6 +278,27 @@ deep_hook "$OWNER_CASE" >/dev/null 2>&1
 [ "$?" -eq 0 ]; check "remote_chains off: no longer blocks (switchable like every rule)" $?
 rm -rf "$DEEP_HOME"
 
+# --- every message starts with the next step, then says why (v1.4.0) -----------------------------------------
+SAY_HOME="$(mktemp -d)"
+say_hook() {
+	python3 -c "import json,sys; print(json.dumps({'tool_name':'Bash','tool_input':{'command': sys.argv[1]}}))" \
+		"$1" | CLAUDE_CONFIG_DIR="$SAY_HOME" bash "$HOOK"
+}
+says() { # name, start of the message, command: blocked on the repeat, next step first, then the reason
+	say_hook "$3" >/dev/null 2>&1
+	OUT="$(say_hook "$3" 2>&1)"
+	[ "$?" -eq 2 ] && [[ "$OUT" == "NO-NOODLE: $2"* ]] && [[ "$OUT" == *"Why this was stopped: "* ]]
+	check "$1: the message starts with what to do instead" $?
+}
+says "fetch into a parser" "Put the fetch in a script" "curl -s https://api.example.com/a | jq '.x'"
+says "decode" "Put the decode in a script" "cat blob.txt | $DEC2 > out.bin"
+says "remote chain" "Run one remote command per call" "ssh host 'cd /x && ls | tail -3'"
+says "inline program" "Save the program as a file" "$INL"
+says "compound probe" "Run the commands as separate calls" "date; uptime; ls /a; ls /b; df -h"
+OUT="$(say_hook "date; uptime; ls /a; ls /b; df -h  # noodle-ok" 2>&1)"
+[[ "$OUT" == "NO-NOODLE: Run the commands as separate calls"*"must say why"* ]]; check "a bare waiver's message starts the same way" $?
+rm -rf "$SAY_HOME"
+
 echo ""
 if [ "$FAILS" -eq 0 ]; then
 	echo "NO_NOODLE TEST: ALL CHECKS PASSED."

@@ -53,3 +53,47 @@ resolve_state() {
 
   echo "$default"
 }
+
+# --- Shared by the "send it again" gates (browser_gate.sh, check_first_gate.sh), v1.4.0 ---
+
+# session_file <folder> <hook input json>: this session's own state file under
+# $CLAUDE_DIR/no-noodles/<folder>/ (the folder is made). The session id is cleaned, so it can
+# never name a file outside that folder.
+session_file() {
+  local dir="$CLAUDE_DIR/no-noodles/$1" sid
+  sid=$(printf '%s' "$2" | python3 -c "
+import json, re, sys
+sid = str(json.load(sys.stdin).get('session_id') or 'no-session')
+print(re.sub(r'[^A-Za-z0-9_-]', '_', sid)[:80])" 2>/dev/null)
+  mkdir -p "$dir" 2>/dev/null
+  printf '%s/%s\n' "$dir" "${sid:-no-session}"
+}
+
+# gate_passes <state_file> <retry_seconds> <open_seconds>
+#   0 = let the call through: the window is open, or this is the deliberate second call (which
+#       opens the window)
+#   1 = stop it; the time is remembered, so a second call within <retry_seconds> passes
+# When the state cannot be written the call is let through: a gate that can never be opened
+# would be worse than none.
+gate_passes() {
+  local file="$1" retry="$2" open="$3" now last_block=0 open_until=0
+  now=$(date +%s)
+  case "$retry" in ''|*[!0-9]*) retry=120 ;; esac
+  case "$open" in ''|*[!0-9]*) open=600 ;; esac
+  [ -f "$file" ] && read -r last_block open_until < "$file" 2>/dev/null
+  case "$last_block" in ''|*[!0-9]*) last_block=0 ;; esac
+  case "$open_until" in ''|*[!0-9]*) open_until=0 ;; esac
+  [ "$now" -lt "$open_until" ] && return 0
+  if [ "$last_block" -gt 0 ] && [ $((now - last_block)) -le "$retry" ]; then
+    { echo "0 $((now + open))" > "$file"; } 2>/dev/null
+    return 0
+  fi
+  { echo "$now 0" > "$file"; } 2>/dev/null || return 0
+  return 1
+}
+
+# show_hints <file name>: the user's own lines for a gate's message, from $CLAUDE_DIR/no-noodles/
+show_hints() {
+  [ -f "$CLAUDE_DIR/no-noodles/$1" ] && cat "$CLAUDE_DIR/no-noodles/$1"
+  return 0
+}

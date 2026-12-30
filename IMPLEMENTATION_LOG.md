@@ -266,3 +266,21 @@ registration, and project-local-beats-global resolution all check out as written
 **Open.** The text-matching property above means a command *mentioning* a guarded pattern is treated
 as using it. Acceptable today, and `# noodle-ok` covers it, but a future version could look at the
 parsed command rather than the raw string.
+
+## 2026-12-30 — 1.4.0: browser gate, check-first gate, and refusals that name the next step
+
+**What landed.** Two hooks that had been in daily use outside this repo: `browser_gate.sh` (rule 1,
+scripts before the browser) and `check_first_gate.sh` (rule 4, for pages and documents made through a
+connector). `skillsearch.py` now leaves the mark that the second one looks for. Every `no_noodle.sh`
+message starts with the step to take, then the reason. The skill doc gained rule 6 ("a refusal is the
+instruction") and "a blocker parks one item, not the goal".
+
+**Changed on the way in.** Both hooks read the shared per-project/global configuration like the others,
+and tool names that belong to one person's setup moved out of the hooks into optional hint files under
+`$CLAUDE_CONFIG_DIR/no-noodles/`.
+
+**Tests.** A suite for each new hook, installer checks for both, and `tests/test_shell_suites.py`, which
+runs every shell suite under pytest with a HOME of its own. 27 passed, ruff clean.
+
+**Not tried.** The hooks from this repo have not been installed over a working copy yet; only the
+installer's own suite has run them into a throwaway config directory.

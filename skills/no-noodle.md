@@ -1,11 +1,11 @@
 ---
 name: no-noodle
-description: The anti-noodle discipline — no ad-hoc probes, no tangents, no handing back at a green check. Invoke to re-anchor when a task risks turning into improvised riffing, or when the user says "stop noodling". Two PreToolUse hooks (~/.claude/hooks/no_noodle.sh, ~/.claude/hooks/check_before_build.sh) mechanically enforce rules #1 and #4's clearest cases; #2 and #3 are structurally not hook-enforceable (they're about intent/judgment across a turn, not a single tool call's shape) and stay on you.
+description: The anti-noodle discipline — no ad-hoc probes, no tangents, no handing back at a green check. Invoke to re-anchor when a task risks turning into improvised riffing, or when the user says "stop noodling". PreToolUse hooks in ~/.claude/hooks/ (no_noodle.sh, browser_gate.sh, ask_gate.sh, check_before_build.sh, check_first_gate.sh, hang_guard.sh) mechanically enforce the clearest cases of rules #1, #4 and #5 and the questions of #2; the rest of #2, #3 and #6 are about intent and judgment across a turn, not a single tool call's shape, and stay on you.
 ---
 
 # No-noodle
 
-**Noodling = improvised, meandering work: ad-hoc terminal probes, side-quest tangents, and handing the turn back the moment something goes green.** It feels productive and isn't. Five rules; hooks enforce the structural slice of #1, #4 and #5, the rest are on you.
+**Noodling = improvised, meandering work: ad-hoc terminal probes, side-quest tangents, and handing the turn back the moment something goes green.** It feels productive and isn't. Six rules; hooks enforce the structural slice of #1, #2, #4 and #5, the rest are on you.
 
 ## Switching it
 Two layers, both still supported:
@@ -31,9 +31,24 @@ Before any Bash call, the STOP CHECK: *could this be a script?* If it touches da
   newline; a pipeline counts once; `echo`/`cd`/assignments don't count) is a multi-step probe —
   the shape that walked a FUSE mount and froze every session on 2026-11-02. Same repeat rule:
   the first passes, the repeat blocks. Own key: `compound_probes`.
+- **The browser is the last resort (v1.4.0, `browser_gate.sh`, key `browser_gate`).** Driving a
+  browser costs far more than a script or an API call: screenshots, page trees, one round trip per
+  click. The hook stops the first browser call and asks for the script, API, command line tool or
+  connector that does the same step. If there really is none, the same call again within 2 minutes
+  passes and opens 10 minutes for the rest of the step. A browser step you need twice is a missing
+  script. Closing a tab or the browser always passes.
 
 ## 2. Drive to done — don't hand back
 Do not end a turn on a decision you can make. **Recommendations replace questions.** Stop only when (a) every acceptance criterion + quality check is green, or (b) you are *genuinely* blocked and can name the exact blocker (wall-clock/compute/external permission). "Want me to continue / do X or Y?" at a green check is a noodle. Keep going.
+- **A blocker parks one item, never the goal (v1.4.0).** (b) applies to the *whole* task only when
+  *every* remaining item is blocked. When one item waits on the owner (a sign-in, an email link, a
+  decision, a round cap handed to a human), put it on the owner list once and move to the next item
+  that does not depend on it: run the find rounds, dispatch and verify other issues, fix the tooling
+  gaps the blocker exposed, prepare the steps that will run once it clears, write the checklist. A
+  goal or loop tick that only re-checks the blocker and reports "still blocked" is a noodle.
+  "Blocked" is a claim about the whole backlog: before making it, list what you checked and why each
+  item needs someone else. A resource gate deferring a local step means offload it to a remote
+  runner or do the light work now, not stop.
 - **A question never stops the work (v1.3.0, enforced by `ask_gate.sh`).** AskUserQuestion
   blocks the whole session until the owner answers. Before asking, start every task that does
   not depend on the answer in the background (Agent with `run_in_background`, Bash
@@ -61,6 +76,12 @@ New capability belongs *inside* the existing pipeline it's part of — as a flag
   Moving a script into a `scripts/` dir with `mv`/`cp`/`install`/`ln`/`git mv` gets the same
   check — it's creating the file there. Real incident 2026-11-19: four operations tools with
   valid bare markers landed in three different project repos.
+- **Pages and documents count as building too (v1.4.0, `check_first_gate.sh`, key
+  `check_first_gate`).** The first call that creates a new page or document is stopped until
+  something was looked for: a skill search (`tools/skillsearch.py`) in the last 30 minutes passes
+  it silently. Otherwise look for what already does the job, or for the page that should be updated
+  instead; if there is none, the same call again within 2 minutes passes. New versions of an
+  existing page are never stopped.
 
 ## 5. Size it before you run it — the hang guard
 When no script, skill, tool or MCP covers what you need and you must run a one-off command,
@@ -81,13 +102,29 @@ answer), reports the filesystem's scale, and passes the command only when it run
 `run_in_background` or carries a stated estimate: `# hang-ok: <size, expected time, why>`.
 A bare `# hang-ok` is still blocked; a `timeout` prefix does not satisfy it.
 
+## 6. A refusal is the instruction — read it, then build the access (v1.4.0)
+A hook refusal (`NO-NOODLE:`, `ASK-GATE`, `CHECK FIRST`, `BROWSER GATE`, `CHECK-BEFORE-BUILD`) is not
+an obstacle to route around, not a reason to stop, and not something to hand to the owner. It names
+the next step.
+- Read the **whole** message and restate it in your own words before the next call. Never try a
+  variation of the refused call, never ask the owner for "bypass permissions", and never go on with a
+  guess because the lookup was refused. The deliberate retry that some gates offer is for after you
+  checked, not instead of checking.
+- The missing capability is yours to build:
+  1. Check what exists (skill search, code search). Compose or extend it first.
+  2. If nothing covers it, make the access: a script (with its `# build-ok:` marker, in the right
+     tool home), its test, and a skill whose command line runs the tested script.
+  3. Invoke that skill and go on with the task. "Built it" is not the end of the task.
+- In plan mode the build is step 0 of the plan. For a search you keep repeating, write a script that
+  sweeps all of it in one call.
+
 ## When you catch yourself noodling
 Name it, drop the riff, and return to the plan's next concrete step. If there's no plan, that's the tell — make one, then execute it.
 
 ## Weighted risk model — implementation record requirement
 The risk-scoring feature (`hooks/lib_risk.sh`, `hooks/risk_gate.sh`, `hooks/risk-rules.json`,
 `hooks/risk_score.py`, the risk-profile schema) has its own non-negotiable discipline on top of
-the four rules above: **any commit touching those files must append an entry to
+the rules above: **any commit touching those files must append an entry to
 `IMPLEMENTATION_LOG.md` in the same commit** — what landed, which prior-art research it applied,
 any deviations from the plan, and any open questions/known limitations surfaced. This is
 social/skill-level, not hook-enforced (a hook can't verify prose quality, same reasoning as rules

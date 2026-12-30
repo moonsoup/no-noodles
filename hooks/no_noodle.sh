@@ -42,11 +42,13 @@ SHAPE=""
 if echo "$CMD" | grep -qE '(curl|wget)[^|]*\|[[:space:]]*(python3?|jq|node|perl|ruby)\b'; then
   SHAPE="fetch-pipe-parser"
   REASON="a curl/wget piped into a parser is an ad-hoc data probe"
+  INSTEAD="Put the fetch in a script with a test and run that, or use the documented command of a skill that already does it"
 fi
 # base64 decode of a blob = ad-hoc data handling.
 if echo "$CMD" | grep -qE '\bbase64[[:space:]]+(-d|--decode|-D)\b'; then
   SHAPE="base64-decode"
   REASON="base64 decode is ad-hoc data handling"
+  INSTEAD="Put the decode in a script with a test and run that, or use the documented command of a skill that already does it"
 fi
 
 # A hand-typed chain of several commands = an ad-hoc multi-step probe (2026-11-03:
@@ -69,16 +71,23 @@ if [ -z "$SHAPE" ]; then
   if [ "$RCHAIN" -ge "${NO_NOODLES_REMOTE_MIN:-2}" ] && [ "$(resolve_state remote_chains "$CDIR/remote-chains.state")" = "on" ]; then
     SHAPE="remote-chain"
     REASON="a quoted command string (ssh / bash -c / sudo bash -c) running $RCHAIN commands is an ad-hoc multi-step probe on the other side"
+    INSTEAD="Run one remote command per call, or use the tested skill or script that already does it (search your skills first); if there is none, write it with a test and run that"
   elif [ "$INLINE" -eq 1 ] && [ "$(resolve_state inline_scripts "$CDIR/inline-scripts.state")" = "on" ]; then
     SHAPE="inline-script"
     REASON="a program typed inline (a heredoc fed to an interpreter, or a multi-line -c) is an untested one-off script"
+    INSTEAD="Save the program as a file with a test and run that, or use the documented command of a skill that already does it"
   elif [ "$NCMD" -ge "${NO_NOODLES_COMPOUND_MIN:-4}" ] && [ "$(resolve_state compound_probes "$CDIR/compound-probes.state")" = "on" ]; then
     SHAPE="compound-probe"
     REASON="a one-off line chaining $NCMD commands is an ad-hoc multi-step probe"
+    INSTEAD="Run the commands as separate calls (single commands are not blocked), or, if you will need them again, put them in a script with a test and run that"
   fi
 fi
 
 [ -n "$SHAPE" ] || exit 0
+
+# Every message starts with what to do INSTEAD and only then says why (v1.4.0): an agent that reads
+# "blocked, because ..." first tends to argue with the reason or try a variation; one that reads the
+# next step first takes it.
 
 # FREQUENCY, not shape, is the criterion — and always was. The rule's own words:
 # "if you're typing it twice, it's a script." Blocking the FIRST use taxed genuine
@@ -103,11 +112,11 @@ if [ "$WAIVED" -eq 1 ] && [ "$SEEN" -ge 1 ]; then
   WAIVER_LOG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/no-noodles/waivers.jsonl"
   WAIVED_FILE="$COUNT_DIR/${SHAPE}__${PROJECT_KEY}.waived"
   if [ "$(printf '%s' "$WHY" | wc -w | tr -d ' ')" -lt 3 ]; then
-    echo "NO-NOODLE: $REASON. A '# noodle-ok' waiver must say why, in at least three words ('# noodle-ok: <reason>'), and it is logged for the owner. Better: write the script (with a test) or use a skill's documented command." >&2
+    echo "NO-NOODLE: $INSTEAD. Only if it really is a one-off: '# noodle-ok: <reason>', a waiver must say why, in at least three words, and it is logged for the owner. Why this was stopped: $REASON." >&2
     exit 2
   fi
   if [ -f "$WAIVED_FILE" ]; then
-    echo "NO-NOODLE: $REASON. This shape ($SHAPE) was already waived once in this project; a second waiver means it is a script now. Write the script (with a test) and run that." >&2
+    echo "NO-NOODLE: $INSTEAD. Why this was stopped: $REASON, and this shape ($SHAPE) was already waived once in this project; a second waiver means it is a script now." >&2
     exit 2
   fi
   mkdir -p "$(dirname "$WAIVER_LOG")" 2>/dev/null
@@ -119,7 +128,7 @@ if [ "$WAIVED" -eq 1 ] && [ "$SEEN" -ge 1 ]; then
 fi
 
 if [ "$SEEN" -ge 1 ]; then
-  echo "NO-NOODLE: $REASON, and I have seen this shape ($SHAPE) $SEEN time(s) already in this project. One is exploration; twice is a script. Write the script (with a test) and run that, or use a skill's documented command. If this genuinely is a distinct one-off, append '# noodle-ok: <reason, three words or more>' (logged, once per shape per project). See the no-noodle skill." >&2
+  echo "NO-NOODLE: $INSTEAD. Why this was stopped: $REASON, and I have seen this shape ($SHAPE) $SEEN time(s) already in this project. One is exploration; twice is a script. If this genuinely is a distinct one-off, append '# noodle-ok: <reason, three words or more>' (logged, once per shape per project). See the no-noodle skill." >&2
   exit 2
 fi
 
