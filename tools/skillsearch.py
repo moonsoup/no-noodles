@@ -13,6 +13,16 @@
                                          3. else "NOT FOUND", exit 1, and the miss is logged (repeated misses =
                                             something worth building)
                                        A good match covers at least half the search words.
+  --cover F                            (steps) the slider (owner 2026-12-07: "it will depend on many factors, risk
+                                       being primary"): the share of search words a good match must cover,
+                                       0 < F <= 1, default 0.5. Set it by which wrong answer costs more:
+                                         - before building something or handing the owner a step, a MISSED
+                                           existing tool is the risk (duplicates, needless owner steps):
+                                           loosen (e.g. 0.3) and read the NEAR lines;
+                                         - before running a found skill that changes anything, a WRONG match is
+                                           the risk: keep 0.5 or tighten, and read `show NAME` first.
+                                       NOT FOUND also lists up to 5 NEAR misses (skills covering at least one
+                                       word), so a match below the bar is never hidden.
                                        Learned: SKILLSEARCH_LEARNED or ~/.cache/skillsearch/learned.json;
                                        misses: SKILLSEARCH_MISSES or ~/.cache/skillsearch/misses.log.
 
@@ -21,8 +31,13 @@ Roots: SKILLSEARCH_ROOTS (colon separated) or ~/.claude and ~/.claude-ies. Index
 ~/.cache/skillsearch/index.json. Search and show rebuild the index when it is missing or older than 1 hour.
 Every search (not index, not show) touches SKILLSEARCH_LAST or ~/.cache/skillsearch/last-search: that is how the
 check-first gate (hooks/check_first_gate.sh) knows that somebody looked before building.
+
+When SPI+N Dex, the fuller version of this search, is installed, every call is passed on to it. It is looked for in the
+folder named in SPI_N_DEX, in a folder spi-n-dex next to this repository, and in ~/Software/spi-n-dex. SPI_N_DEX=off
+always uses the search in this file.
 """
 import json
+import math
 import os
 import re
 import shutil
@@ -149,9 +164,20 @@ def learned():
         return []
 
 
+FILLER = {"a", "an", "the", "in", "on", "to", "of", "for", "and", "or", "with", "by", "at", "is", "it", "my", "our",
+          "we", "how", "what"}
+
+
 def covered(e, words):
+    """How many search words start a word in the skill's text ("sign" covers "sign-in", not "design")."""
     text = (e["name"] + " " + e["description"] + " " + " ".join(e.get("words", []))).lower()
-    return sum(w in text for w in words)
+    return sum(re.search(r"(?<![a-z0-9])" + re.escape(w), text) is not None for w in words)
+
+
+def meaningful(words):
+    """Lowercased search words without one-letter and filler words (all of them if nothing else is left)."""
+    words = [w.lower() for w in words if len(w) > 1]
+    return [w for w in words if w not in FILLER] or words
 
 
 def spindle_hits(words, limit):
@@ -168,12 +194,15 @@ def spindle_hits(words, limit):
     return lines[:limit]
 
 
-def steps(words, limit=10):
-    words = [w.lower() for w in words if len(w) > 1]
-    need = max(1, (len(words) + 1) // 2)
+def steps(words, limit=10, cover=0.5):
+    words = meaningful(words)
+    # ceil(n * cover), rounded first so 10 x 0.3 is 3, not 4; 0.5 gives (n + 1) // 2, the original bar
+    need = max(1, math.ceil(round(len(words) * cover, 9)))
     pool = [dict(e, kind="skill") for e in load()] + [dict(e, kind="learned") for e in learned()]
     hits = sorted(((covered(e, words), score(e, words), e) for e in pool), key=lambda x: (-x[0], -x[1], x[2]["name"]))
     good = [e for c, s, e in hits if c >= need][:limit]
+    near = [f"NEAR {e['name']} (covers {c} of {len(words)}): {e['description'][:140]}"
+            for c, s, e in hits if 0 < c < need][:5]
     if good:
         return 0, ["FOUND (1 skills)"] + [f"{e['name']}: {e['description'][:160]}" for e in good]
     code = spindle_hits(words, limit)
@@ -195,8 +224,10 @@ def steps(words, limit=10):
     with open(MISSES, "a", encoding="utf-8") as fh:
         fh.write(time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime()) + "\t" + " ".join(words) + "\n")
     why = "spindlebox is not installed" if code is None else "no code matches either"
+    tail = ([f"Below the bar ({need} of {len(words)} words): check these before building, or loosen with "
+             "--cover if the risk allows."] + near) if near else []
     return 1, [f"NOT FOUND: no skill covers '{' '.join(words)}' and {why}. Build it (check-before-build), "
-               "then carry on."]
+               "then carry on."] + tail
 
 
 def show(name):
@@ -219,15 +250,45 @@ def mark_search():
         pass
 
 
+def spi_n_dex():
+    """The SPI+N Dex search on this machine, or None."""
+    chosen = os.environ.get("SPI_N_DEX", "")
+    if chosen.lower() == "off":
+        return None
+    beside = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "spi-n-dex")
+    for folder in (chosen, beside, f"{HOME}/Software/spi-n-dex"):
+        tool = os.path.join(folder, "tools", "skillsearch.py") if folder else ""
+        if os.path.isfile(tool) and os.path.realpath(tool) != os.path.realpath(__file__):
+            return tool
+    return None
+
+
 def main(argv):
+    other = spi_n_dex()
+    if other:
+        if argv and argv[0] not in ("index", "show"):
+            mark_search()
+        sys.stdout.flush()
+        os.execve(sys.executable, [sys.executable, other, *argv], {**os.environ, "SPI_N_DEX": "off"})
     spindle = "--spindle" in argv
     argv = [a for a in argv if a != "--spindle"]
     if "--steps" in argv:
+        cover = 0.5
+        if "--cover" in argv:
+            i = argv.index("--cover")
+            try:
+                cover = float(argv[i + 1])
+            except (IndexError, ValueError):
+                cover = -1.0
+            if not 0 < cover <= 1:
+                print("usage: --cover F needs a number above 0 and at most 1 (default 0.5)", file=sys.stderr)
+                return 2
+            argv = argv[:i] + argv[i + 2:]
         words = [a for a in argv if a not in ("--steps", "search")]
         if not words:
-            print("usage: skillsearch.py --steps WORDS...", file=sys.stderr)
+            print("usage: skillsearch.py --steps [--cover F] WORDS...", file=sys.stderr)
             return 2
-        rc, lines = steps(words)
+        rc, lines = steps(words, cover=cover)
         mark_search()
         print("\n".join(lines))
         return rc
