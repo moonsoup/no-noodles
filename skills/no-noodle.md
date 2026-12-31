@@ -84,8 +84,8 @@ New capability belongs *inside* the existing pipeline it's part of — as a flag
   valid bare markers landed in three different project repos.
 - **Pages and documents count as building too (v1.4.0, `check_first_gate.sh`, key
   `check_first_gate`).** The first call that creates a new page or document is stopped until
-  something was looked for: a skill search (`tools/skillsearch.py`) in the last 30 minutes passes
-  it silently. Otherwise look for what already does the job, or for the page that should be updated
+  something was looked for: a skill search in the last 30 minutes, with `tools/skillsearch.py` or any
+  other search tool (v1.5.1; your own names go in `no-noodles/skill-searches.txt`), passes it silently. Otherwise look for what already does the job, or for the page that should be updated
   instead; if there is none, the same call again within 2 minutes passes. New versions of an
   existing page are never stopped.
 
