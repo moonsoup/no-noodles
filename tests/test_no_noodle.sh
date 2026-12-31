@@ -299,6 +299,62 @@ OUT="$(say_hook "date; uptime; ls /a; ls /b; df -h  # noodle-ok" 2>&1)"
 [[ "$OUT" == "NO-NOODLE: Run the commands as separate calls"*"must say why"* ]]; check "a bare waiver's message starts the same way" $?
 rm -rf "$SAY_HOME"
 
+# --- plain repeats: the same ordinary command typed a second time (v1.5.0, off by default) --------------------
+PLAIN_HOME="$(mktemp -d)"
+PLAIN_A="$(mktemp -d)"
+PLAIN_B="$(mktemp -d)"
+plain_hook() { # command [project folder]
+	python3 -c "import json,sys; print(json.dumps({'tool_name':'Bash','tool_input':{'command': sys.argv[1]}}))" \
+		"$1" | (cd "${2:-$PLAIN_A}" && CLAUDE_CONFIG_DIR="$PLAIN_HOME" bash "$HOOK")
+}
+plain_hook "curl -s https://example.com/a" >/dev/null 2>&1
+plain_hook "curl -s https://example.com/b" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "plain_repeats is off by default: a second curl passes" $?
+[ -z "$(ls "$PLAIN_HOME/no-noodles/shapes" 2>/dev/null)" ]; check "plain_repeats off: nothing is counted" $?
+
+echo '{"plain_repeats": "on"}' > "$PLAIN_HOME/no-noodles.json"
+plain_hook "curl -s https://example.com/secretword" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "plain_repeats on: the first curl in a project passes" $?
+OUT="$(plain_hook "curl -s https://example.com/other" 2>&1)"
+[ "$?" -eq 2 ]; check "plain_repeats on: the second curl is refused" $?
+[[ "$OUT" == "NO-NOODLE: Search your skills"* ]]; check "the refusal starts with the skill search" $?
+[[ "$OUT" == *"SPI+N Dex"* ]]; check "the refusal names the recommended skill search" $?
+[[ "$OUT" == *"script with a test"* ]]; check "the refusal ends in a script with a test" $?
+plain_hook "docker ps" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "another kind of command has its own first time" $?
+plain_hook "docker logs web" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "another subcommand is another kind" $?
+plain_hook "docker ps -a" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "the same subcommand again is refused" $?
+plain_hook "ls a; curl b" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "a refused command cannot hide behind a new one" $?
+plain_hook "curl -s https://example.com/a" "$PLAIN_B" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "another project has its own first time" $?
+OUT="$(plain_hook "cat a.txt" 2>&1; plain_hook "cat b.txt" 2>&1)"
+[[ "$OUT" == *"Read tool"* ]]; check "a repeated read is sent to the Read tool" $?
+RC=0
+for c in "git status" "python3 -m pytest -q" "ruff check ." "python3 scripts/x.py" "bash tests/run_all.sh" "npm test"; do
+	plain_hook "$c" >/dev/null 2>&1 || RC=1
+	plain_hook "$c" >/dev/null 2>&1 || RC=1
+	plain_hook "$c" >/dev/null 2>&1 || RC=1
+done
+[ "$RC" -eq 0 ]; check "git, tests, linters and script files stay free, however often" $?
+echo "docker ps" > "$PLAIN_HOME/no-noodles/free-commands.txt"
+plain_hook "docker ps -a" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a command on the user's own free list passes" $?
+plain_hook "curl -s https://example.com/a  # noodle-ok" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "a waiver without a reason does not pass" $?
+plain_hook "curl -s https://example.com/a  # noodle-ok: one look at the status page" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "a waiver with a reason passes once" $?
+plain_hook "curl -s https://example.com/a  # noodle-ok: one more look at the page" >/dev/null 2>&1
+[ "$?" -eq 2 ]; check "a second waiver for the same kind does not" $?
+! ls "$PLAIN_HOME/no-noodles/shapes" | grep -qE 'secretword|example|web|\.txt'
+check "the counters hold program names only, never an argument" $?
+echo '{"plain_repeats": "on", "no_ad_hoc_probes": "off"}' > "$PLAIN_HOME/no-noodles.json"
+plain_hook "curl -s https://example.com/a" >/dev/null 2>&1
+[ "$?" -eq 0 ]; check "the whole rule off: plain repeats are off with it" $?
+rm -rf "$PLAIN_HOME" "$PLAIN_A" "$PLAIN_B"
+
 echo ""
 if [ "$FAILS" -eq 0 ]; then
 	echo "NO_NOODLE TEST: ALL CHECKS PASSED."

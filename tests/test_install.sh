@@ -42,6 +42,7 @@ RC=$?
 [ -x "$FAKE_CLAUDE/hooks/hang_guard.sh" ]; check "hang_guard.sh installed and executable" $?
 [ -f "$FAKE_CLAUDE/hooks/hang_guard.py" ]; check "hang_guard.py installed" $?
 [ -f "$FAKE_CLAUDE/hooks/tool_home.py" ]; check "tool_home.py installed (placement, v1.2.0)" $?
+[ -f "$FAKE_CLAUDE/hooks/plain_repeat.py" ]; check "plain_repeat.py installed (plain repeats, v1.5.0)" $?
 [ -x "$FAKE_CLAUDE/hooks/ask_gate.sh" ]; check "ask_gate.sh installed and executable (v1.3.0)" $?
 [ -x "$FAKE_CLAUDE/hooks/browser_gate.sh" ]; check "browser_gate.sh installed and executable (v1.4.0)" $?
 [ -x "$FAKE_CLAUDE/hooks/check_first_gate.sh" ]; check "check_first_gate.sh installed and executable (v1.4.0)" $?
@@ -169,6 +170,7 @@ RC=$?
 [ ! -f "$FAKE_CLAUDE/hooks/risk_summary.py" ]; check "risk_summary.py removed" $?
 [ ! -f "$FAKE_CLAUDE/hooks/grant_session_trust.sh" ]; check "grant_session_trust.sh removed" $?
 [ ! -f "$FAKE_CLAUDE/hooks/tool_home.py" ]; check "tool_home.py removed" $?
+[ ! -f "$FAKE_CLAUDE/hooks/plain_repeat.py" ]; check "plain_repeat.py removed" $?
 [ ! -f "$FAKE_CLAUDE/hooks/ask_gate.sh" ]; check "ask_gate.sh removed" $?
 python3 -c "
 import json

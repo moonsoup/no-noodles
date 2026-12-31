@@ -36,6 +36,7 @@ HOOK_GRANT_TRUST="$CLAUDE_DIR/hooks/grant_session_trust.sh"
 HOOK_HANG_GUARD="$CLAUDE_DIR/hooks/hang_guard.sh"
 HOOK_HANG_GUARD_PY="$CLAUDE_DIR/hooks/hang_guard.py"
 HOOK_TOOL_HOME_PY="$CLAUDE_DIR/hooks/tool_home.py"
+HOOK_PLAIN_REPEAT_PY="$CLAUDE_DIR/hooks/plain_repeat.py"
 HOOK_ASK_GATE="$CLAUDE_DIR/hooks/ask_gate.sh"
 HOOK_BROWSER_GATE="$CLAUDE_DIR/hooks/browser_gate.sh"
 HOOK_CHECK_FIRST="$CLAUDE_DIR/hooks/check_first_gate.sh"
@@ -70,12 +71,13 @@ uninstall() {
   rm -f "$VERSION_STAMP"
   rm -f "$HOOK_RISK_GATE" "$HOOK_LIB_RISK" "$HOOK_LIB_OBSERVE" "$HOOK_RISK_SCORE_PY" "$HOOK_RISK_RULES" "$HOOK_RISK_SUMMARY_PY" "$HOOK_GRANT_TRUST"
   rm -f "$HOOK_HANG_GUARD" "$HOOK_HANG_GUARD_PY" "$HOOK_TOOL_HOME_PY" "$HOOK_ASK_GATE"
+  rm -f "$HOOK_PLAIN_REPEAT_PY"
   rm -f "$HOOK_BROWSER_GATE" "$HOOK_CHECK_FIRST"
   # Deliberately NOT removing $CLAUDE_DIR/no-noodles/ (observations.jsonl,
   # risk-profile.json, session-trust) -- that's accumulated training data +
   # audit trail (per the plan), not disposable state like the .state toggles
   # below. Uninstalling the hooks shouldn't silently destroy it.
-  rm -f "$CLAUDE_DIR/no-noodle.state" "$CLAUDE_DIR/check-before-build.state" "$CLAUDE_DIR/no-noodles.json" "$CLAUDE_DIR/risk-gate.state" "$CLAUDE_DIR/hang-guard.state" "$CLAUDE_DIR/compound-probes.state" "$CLAUDE_DIR/ask-gate.state" "$CLAUDE_DIR/browser-gate.state" "$CLAUDE_DIR/check-first-gate.state"
+  rm -f "$CLAUDE_DIR/no-noodle.state" "$CLAUDE_DIR/check-before-build.state" "$CLAUDE_DIR/no-noodles.json" "$CLAUDE_DIR/risk-gate.state" "$CLAUDE_DIR/hang-guard.state" "$CLAUDE_DIR/compound-probes.state" "$CLAUDE_DIR/ask-gate.state" "$CLAUDE_DIR/browser-gate.state" "$CLAUDE_DIR/check-first-gate.state" "$CLAUDE_DIR/plain-repeats.state"
   if [ -f "$SETTINGS" ] && command -v python3 >/dev/null 2>&1; then
     python3 - "$SETTINGS" <<'PYEOF'
 import json, sys
@@ -119,6 +121,7 @@ cp "$PKG_DIR/hooks/grant_session_trust.sh" "$HOOK_GRANT_TRUST"
 cp "$PKG_DIR/hooks/hang_guard.sh" "$HOOK_HANG_GUARD"
 cp "$PKG_DIR/hooks/hang_guard.py" "$HOOK_HANG_GUARD_PY"
 cp "$PKG_DIR/hooks/tool_home.py" "$HOOK_TOOL_HOME_PY"
+cp "$PKG_DIR/hooks/plain_repeat.py" "$HOOK_PLAIN_REPEAT_PY"
 cp "$PKG_DIR/hooks/ask_gate.sh" "$HOOK_ASK_GATE"
 cp "$PKG_DIR/hooks/browser_gate.sh" "$HOOK_BROWSER_GATE"
 cp "$PKG_DIR/hooks/check_first_gate.sh" "$HOOK_CHECK_FIRST"
@@ -184,6 +187,11 @@ echo "  check_first_gate.sh are ON by default."
 echo "  risk_gate.sh (weighted risk scoring, docs/RISK_MODEL_PLAN.md) is OFF by default --"
 echo "  it scores every Bash command, a much broader surface than the other two rules."
 echo "  Turn it on: echo '{\"risk_scoring\": \"on\"}' > $CLAUDE_DIR/no-noodles.json (or via /noodle-options)."
+echo "  plain_repeats is OFF by default: switched on, an ordinary command (curl, grep, docker ps, ...) passes once per"
+echo "  project and the same kind again is refused; git, tests, linters and script files stay free."
+echo "  Turn it on: put \"plain_repeats\": \"on\" in $CLAUDE_DIR/no-noodles.json (or via /noodle-options)."
+echo "  Recommended beside this package: SPI+N Dex as the skill search. The refusals say \"search your skills first\";"
+echo "  tools/skillsearch.py in this package does that search too if you do not have it."
 echo "  Configure per-project or per-preference: run the /noodle-options skill in Claude Code."
 echo "  Blunt global toggle (unchanged):"
 echo "    off:  echo off > $CLAUDE_DIR/no-noodle.state"

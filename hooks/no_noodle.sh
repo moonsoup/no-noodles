@@ -83,6 +83,38 @@ if [ -z "$SHAPE" ]; then
   fi
 fi
 
+COUNT_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/no-noodles/shapes"
+PROJECT_KEY=$(printf '%s' "${PWD:-unknown}" | tr -c 'a-zA-Z0-9' '_' | tail -c 60)
+
+# Plain repeats (v1.5.0, own key `plain_repeats`, OFF by default). The shapes above look at the FORM of a line, so
+# an agent typing one ordinary command per call (curl, then grep, then curl again) passes every one of them, and the
+# work is lost with the session. Switched on, each KIND of command passes once per project and the second is refused.
+# plain_repeat.py names the kinds (program and subcommand, never an argument) and leaves out what stays free: git,
+# tests, linters, script files run by their path, and the user's own list in no-noodles/free-commands.txt.
+if [ -z "$SHAPE" ] && [ "$(resolve_state plain_repeats "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plain-repeats.state" off)" = "on" ]; then
+  KINDS=$(printf '%s' "$CMD" | python3 "$HOOK_DIR/plain_repeat.py" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/no-noodles/free-commands.txt" 2>/dev/null)
+  for KIND in $KINDS; do
+    if [ -f "$COUNT_DIR/plain-${KIND}__${PROJECT_KEY}" ]; then
+      SHAPE="plain-$KIND"
+      REASON="'$KIND' typed by hand again is work that is lost when this session ends"
+      INSTEAD="Search your skills for one that already does this and use it (SPI+N Dex is the recommended skill search); if there is none, write a script with a test and run that"
+      case "$KIND" in
+        cat|head|tail|less|more|nl|sed|awk) INSTEAD="Read files with the Read tool. For anything else: search your skills for one that already does this (SPI+N Dex is the recommended skill search), and if there is none, write a script with a test and run that" ;;
+        grep|egrep|rg|ag|find|fd|ls|tree) INSTEAD="Search with the Grep and Glob tools if you have them. Otherwise: search your skills for one that already does this (SPI+N Dex is the recommended skill search), and if there is none, write a script with a test and run that" ;;
+      esac
+      break
+    fi
+  done
+  if [ -z "$SHAPE" ] && [ -n "$KINDS" ]; then
+    # First time for every kind in this line: allow, and remember them.
+    mkdir -p "$COUNT_DIR" 2>/dev/null
+    for KIND in $KINDS; do
+      echo 1 > "$COUNT_DIR/plain-${KIND}__${PROJECT_KEY}" 2>/dev/null
+    done
+    exit 0
+  fi
+fi
+
 [ -n "$SHAPE" ] || exit 0
 
 # Every message starts with what to do INSTEAD and only then says why (v1.4.0): an agent that reads
@@ -96,10 +128,8 @@ fi
 # repeat is where it has become a script, and that is where the block lands.
 #
 # Counted per project (cwd) as well as per shape, so a probe used once in each of
-# several repos is not punished for the total.
-COUNT_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/no-noodles/shapes"
+# several repos is not punished for the total. (COUNT_DIR and PROJECT_KEY are set above.)
 mkdir -p "$COUNT_DIR" 2>/dev/null
-PROJECT_KEY=$(printf '%s' "${PWD:-unknown}" | tr -c 'a-zA-Z0-9' '_' | tail -c 60)
 COUNT_FILE="$COUNT_DIR/${SHAPE}__${PROJECT_KEY}"
 SEEN=0
 [ -f "$COUNT_FILE" ] && SEEN=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)
