@@ -306,3 +306,21 @@ only, never an argument. The splitting and wrapper handling are `hang_guard.py`'
 
 **Limits.** If `python3` or the new file fails, the command passes. A different program for the same job
 (`wget` after `curl`) counts as a new kind.
+
+## 2026-12-31 — 1.5.1: a skill search with any tool counts
+
+**Why.** `check_first_gate.sh` stops a new page or document until a skill search was made, but only
+`tools/skillsearch.py` left the mark it looks for. A search with the tool this package recommends did not count.
+
+**What landed.** The hook already sees every call, so it now leaves the mark itself when the call is a skill
+search: a skill, a connector's tool, or the program a Bash line runs. Known names: skillsearch, skill-search,
+spi-n-dex, find-skills, in any spelling. Own names go in `no-noodles/skill-searches.txt`. The README says that
+SPI+N Dex is a separate tool and not public yet.
+
+**Choices.** The two tools stay apart: nothing is asked of the other search, and `tools/skillsearch.py` stays.
+In a Bash line only the program that is run counts, so reading or naming a search script leaves no mark, and
+neither does building its index. With the gate off nothing is written.
+
+**Tests.** A section in `tests/test_check_first_gate.sh`.
+
+**Limits.** The hook sees the call before it runs, so a search that then fails counts too.

@@ -80,7 +80,37 @@ call m4 "$PUBLISH" '{"title": "x", "content": "y"}'; check "CHECK_FIRST_MAX_AGE 
 unset CHECK_FIRST_MAX_AGE
 rm -f "$CHECK_FIRST_MARK"
 
+# --- a skill search made with any tool counts (v1.5.1) ---
+marks() { # session tool tool_input_json -> 0 when that call left a mark; it must never be stopped
+	rm -rf "$CHECK_FIRST_MARK"
+	call "$1" "$2" "$3" || return 9
+	[ -f "$CHECK_FIRST_MARK" ]
+}
+marks a1 Skill '{"skill": "skillsearch"}'; check "a skill search run as a skill leaves the mark" $?
+call a1 "$PUBLISH" '{"title": "x", "content": "y"}'; check "and a new page then passes" $?
+marks a2 Skill '{"skill": "tools:Skill_Search", "args": "status page"}'; check "also from a plugin, in another spelling" $?
+marks a3 Bash '{"command": "python3 -I /opt/spi-n-dex/tools/skillsearch.py search status page"}'; check "a search script run in Bash counts" $?
+marks a4 Bash '{"command": "cd /tmp && nice -n 10 spi-n-dex status page | head"}'; check "also after a cd and behind nice" $?
+marks a5 mcp__spi_n_dex__search '{"words": "status page"}'; check "a search through a connector counts" $?
+marks b1 Bash '{"command": "ls"}'; [ $? -eq 1 ]; check "an ordinary command leaves no mark" $?
+marks b2 Skill '{"skill": "deploy"}'; [ $? -eq 1 ]; check "nor does another skill" $?
+marks b3 Bash '{"command": "cat tools/skillsearch.py"}'; [ $? -eq 1 ]; check "nor reading the search tool" $?
+marks b4 Bash '{"command": "ls > skillsearch.txt"}'; [ $? -eq 1 ]; check "nor a file of that name" $?
+marks b5 Bash '{"command": "python3 tools/skillsearch.py index"}'; [ $? -eq 1 ]; check "nor building its index" $?
+marks b6 Write '{"file_path": "/tmp/a.md", "content": "use skillsearch first"}'; [ $? -eq 1 ]; check "nor a text that names it" $?
+marks b7 Bash '{"command": "skillsearch \"unclosed"}'; [ $? -eq 1 ]; check "a line that cannot be read passes, no mark" $?
+
 mkdir -p "$CLAUDE_CONFIG_DIR/no-noodles"
+marks l1 Skill '{"skill": "tool-finder"}'; [ $? -eq 1 ]; check "an unknown search tool leaves no mark" $?
+printf '# my own\ntool-finder\n' > "$CLAUDE_CONFIG_DIR/no-noodles/skill-searches.txt"
+marks l2 Skill '{"skill": "tool-finder"}'; check "listed in skill-searches.txt it counts" $?
+export CHECK_FIRST_MARK="$TMP/new/folder/last-search"
+marks l3 Skill '{"skill": "skillsearch"}'; check "the mark's folder is made when it is missing" $?
+export CHECK_FIRST_MARK="$TMP/last-search"
+echo '{"check_first_gate": "off"}' > "$CLAUDE_CONFIG_DIR/no-noodles.json"
+marks l4 Skill '{"skill": "skillsearch"}'; [ $? -eq 1 ]; check "with the gate off nothing is written" $?
+rm -f "$CLAUDE_CONFIG_DIR/no-noodles.json" "$CHECK_FIRST_MARK"
+
 echo "Status pages: use my-status-skill" > "$CLAUDE_CONFIG_DIR/no-noodles/check-first-hints.txt"
 call h1 "$PUBLISH" '{"title": "x", "content": "y"}'; [ $? -eq 2 ]; check "blocked with a hints file" $?
 echo "$ERR" | grep -q "use my-status-skill"; check "the user's own hints are shown" $?

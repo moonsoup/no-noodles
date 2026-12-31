@@ -1,6 +1,6 @@
 # no-noodles
 
-**v1.5.0** — the version in `VERSION` is the single source of truth, and `install.sh` stamps it into each config dir at `$CLAUDE_CONFIG_DIR/no-noodles/VERSION` so you can tell which build a given host or container is actually running.
+**v1.5.1** — the version in `VERSION` is the single source of truth, and `install.sh` stamps it into each config dir at `$CLAUDE_CONFIG_DIR/no-noodles/VERSION` so you can tell which build a given host or container is actually running.
 
 Anti-noodle discipline for [Claude Code](https://claude.com/claude-code), enforced two ways: **hard** (PreToolUse hooks that mechanically block specific tool-call shapes) and **soft** (a skill doc for the parts that require judgment, not pattern-matching).
 
@@ -89,10 +89,14 @@ Escape hatch for a genuinely new, unrelated capability: include `# build-ok: <re
 ### Rule 4 — `check_first_gate.sh`
 The same rule for pages and documents made through a connector: creating one is blocked (exit 2) unless a
 skill search ran in the last 30 minutes, because the page, or the tool that makes it, often exists already.
-Changing something that exists is never blocked. `tools/skillsearch.py` leaves the mark the hook looks for
-(`~/.cache/skillsearch/last-search`). Making the same call again within 2 minutes passes and opens 30 minutes.
+Changing something that exists is never blocked. A search with any tool counts (v1.5.1): `tools/skillsearch.py`
+leaves the mark the hook looks for (`~/.cache/skillsearch/last-search`), and for any other skill search, run as a
+skill, in Bash or through a connector, the hook leaves it. Making the same call again within 2 minutes passes and
+opens 30 minutes.
 
 - `CHECK_FIRST_MAX_AGE` (seconds, 1800) and `CHECK_FIRST_MARK` (another mark file) change what counts as a search.
+- `$CLAUDE_CONFIG_DIR/no-noodles/skill-searches.txt` holds the names of your own search tools, one per line.
+  Known without it: skillsearch, skill-search, spi-n-dex, find-skills.
 - `$CLAUDE_CONFIG_DIR/no-noodles/check-first-hints.txt` holds your own places to look first.
 
 The hooks exempt themselves automatically for non-matching tool calls and for test files (`test_*.py`, `*_test.py`, `*.test.js`, `*.test.ts`), so pairing a justified new script with its test doesn't require the marker twice.
@@ -112,8 +116,9 @@ This copies the hooks and the skill docs into `~/.claude/` (or `$CLAUDE_CONFIG_D
 ```
 
 **Recommended beside it: a skill search.** Several refusals say "search your skills first", and that only helps
-if the search finds the right skill without loading all of them. SPI+N Dex is the recommended one. Without it,
-`tools/skillsearch.py` in this repo does the same job in a simpler way (`search WORDS...`, `show NAME`).
+if the search finds the right skill without loading all of them. SPI+N Dex is the recommended one; it is a
+separate tool and not public yet. Until then, `tools/skillsearch.py` in this repo does the same job in a simpler
+way (`search WORDS...`, `show NAME`).
 
 ## Configure
 
