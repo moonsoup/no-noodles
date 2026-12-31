@@ -1,6 +1,6 @@
 # no-noodles
 
-**v1.4.0** — the version in `VERSION` is the single source of truth, and `install.sh` stamps it into each config dir at `$CLAUDE_CONFIG_DIR/no-noodles/VERSION` so you can tell which build a given host or container is actually running.
+**v1.5.0** — the version in `VERSION` is the single source of truth, and `install.sh` stamps it into each config dir at `$CLAUDE_CONFIG_DIR/no-noodles/VERSION` so you can tell which build a given host or container is actually running.
 
 Anti-noodle discipline for [Claude Code](https://claude.com/claude-code), enforced two ways: **hard** (PreToolUse hooks that mechanically block specific tool-call shapes) and **soft** (a skill doc for the parts that require judgment, not pattern-matching).
 
@@ -37,6 +37,14 @@ Guarded shapes:
 
 - **compound probe** (v1.1.0): a one-off line chaining 4+ real commands — a pipeline counts
   once; `echo`, `cd` and assignments don't count. Own key `compound_probes`.
+- **plain repeats** (v1.5.0, **off by default**, own key `plain_repeats`): the shapes above look at the form of
+  a line, so an agent that types one ordinary command per call passes all of them. Switched on, each *kind* of
+  command (the program, plus the subcommand for tools like `docker` or `gh`) passes once per project, and the
+  same kind again is refused with: search your skills, else write a script with a test.
+  - Always free: git, tests, linters, tasks the project defines itself (`npm run`, `make`), and any script file
+    run by its path.
+  - Your own free list: `$CLAUDE_CONFIG_DIR/no-noodles/free-commands.txt`, one command per line (`docker compose`).
+  - The counters hold program names only, never an argument.
 
 Every block message starts with the next step to take, then says why the call was stopped.
 
@@ -103,6 +111,10 @@ This copies the hooks and the skill docs into `~/.claude/` (or `$CLAUDE_CONFIG_D
 ./install.sh --uninstall   # removes the copied files and hook registrations
 ```
 
+**Recommended beside it: a skill search.** Several refusals say "search your skills first", and that only helps
+if the search finds the right skill without loading all of them. SPI+N Dex is the recommended one. Without it,
+`tools/skillsearch.py` in this repo does the same job in a simpler way (`search WORDS...`, `show NAME`).
+
 ## Configure
 
 **Per-project or per-preference (finer-grained):** run the `/noodle-options` skill in Claude
@@ -115,7 +127,8 @@ on/off, then writes `./.no-noodles.json` (project-local) or `~/.claude/no-noodle
 ```
 
 Resolution order (first match wins): project-local JSON → global JSON → legacy state file →
-default on. Project-local always overrides global, so one project can opt out of a rule you've
+default (on, except `risk_scoring` and `plain_repeats`, which are off until you turn them on:
+`{ "plain_repeats": "on" }`). Project-local always overrides global, so one project can opt out of a rule you've
 otherwise turned on everywhere else, or vice versa.
 
 **Blunt global toggle (unchanged):** each hook still reads its own state file too — on by

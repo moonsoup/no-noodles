@@ -284,3 +284,25 @@ runs every shell suite under pytest with a HOME of its own. 27 passed, ruff clea
 
 **Not tried.** The hooks from this repo have not been installed over a working copy yet; only the
 installer's own suite has run them into a throwaway config directory.
+
+## 2026-12-31 — 1.5.0: plain repeats, and a recommended skill search
+
+**Why.** A user running 1.4.0 still lost work to Bash calls. Every guarded shape looks at the form of a line,
+so an agent typing one ordinary command per call (`curl`, `grep`, `curl` again) passed all of them.
+
+**What landed.** A switch, `plain_repeats`, off by default. On, `no_noodle.sh` asks `hooks/plain_repeat.py`
+which kinds of command a line runs, lets each kind through once per project and refuses the second. The refusal
+says: search your skills, use the Read/Grep/Glob tools for looking at files, else write a script with a test.
+Free: git, tests, linters, project tasks, script files run by path, and a list of the user's own. The README,
+the installer and the refusals name SPI+N Dex as the recommended skill search.
+
+**Choices.** Off by default because it reaches ordinary commands. A line with several kinds is refused if any
+of them was seen before, so a known command cannot ride along with a new one. A filter behind a pipe
+(`| sort | head`) belongs to the command in front of it. Counters hold program names and known subcommand words
+only, never an argument. The splitting and wrapper handling are `hang_guard.py`'s, not a second copy.
+
+**Tests.** A table test for the new file, a section in `tests/test_no_noodle.sh`, two installer checks.
+33 passed, ruff clean.
+
+**Limits.** If `python3` or the new file fails, the command passes. A different program for the same job
+(`wget` after `curl`) counts as a new kind.

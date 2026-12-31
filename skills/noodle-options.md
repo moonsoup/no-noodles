@@ -5,10 +5,16 @@ description: Configure no-noodles enforcement (rule 1 ad-hoc-probe blocking and 
 
 # noodle-options
 
-Lets the user tune no-noodles enforcement instead of it being one global on/off switch. Eight
-independent switches (`no_ad_hoc_probes`, `compound_probes`, `browser_gate`, `check_before_build`,
-`check_first_gate`, `hang_guard`, `ask_gate`, `risk_scoring`), two independent
+Lets the user tune no-noodles enforcement instead of it being one global on/off switch. Nine
+independent switches (`no_ad_hoc_probes`, `compound_probes`, `plain_repeats`, `browser_gate`,
+`check_before_build`, `check_first_gate`, `hang_guard`, `ask_gate`, `risk_scoring`), two independent
 scopes (this project only, or the global default), on or off.
+
+`plain_repeats` (v1.5.0) defaults to **off** because it reaches ordinary commands. Switched on, each kind of
+command (`curl`, `grep`, `docker ps`, ...) passes once per project and the same kind again is refused: search
+the skills first, else write a script with a test. Git, tests, linters, script files run by their path and the
+lines in `$CLAUDE_CONFIG_DIR/no-noodles/free-commands.txt` (one command per line, e.g. `docker compose`) stay
+free. Suggest it to a user who says work still gets lost to one-off Bash calls, and explain the difference first.
 
 `risk_scoring` (docs/RISK_MODEL_PLAN.md) is a much broader surface than the other two rules —
 it scores EVERY Bash command via a weighted model instead of one narrow literal pattern, and
@@ -24,10 +30,10 @@ marker + trust + a distinct env var) rather than a binary block.
 3. Legacy per-rule state file (`~/.claude/no-noodle.state`, `~/.claude/check-before-build.state`)
    — the original all-or-nothing toggle, still honored, never removed.
 4. Default: on for `no_ad_hoc_probes`/`compound_probes`/`browser_gate`/`check_before_build`/
-   `check_first_gate`/`hang_guard`/`ask_gate`; **off** for `risk_scoring`. (`compound_probes` lives inside the rule-1 hook, so turning
-   `no_ad_hoc_probes` off silences it too.) Legacy state files for the new keys:
+   `check_first_gate`/`hang_guard`/`ask_gate`; **off** for `risk_scoring` and `plain_repeats`. (`compound_probes` and `plain_repeats` live inside
+   the rule-1 hook, so turning `no_ad_hoc_probes` off silences them too.) Legacy state files for the new keys:
    `compound-probes.state`, `hang-guard.state`, `ask-gate.state`, `browser-gate.state`,
-   `check-first-gate.state`.
+   `check-first-gate.state`, `plain-repeats.state`.
 
 ## What to do when invoked
 
@@ -38,7 +44,7 @@ marker + trust + a distinct env var) rather than a binary block.
 2. Summarize the current effective state for both rules in one or two lines before asking
    anything — the user may just want to know, not change anything.
 3. Ask (AskUserQuestion) what to change: which rule(s) (`no_ad_hoc_probes`, `compound_probes`,
-   `browser_gate`, `check_before_build`, `check_first_gate`, `hang_guard`, `ask_gate`,
+   `plain_repeats`, `browser_gate`, `check_before_build`, `check_first_gate`, `hang_guard`, `ask_gate`,
    `risk_scoring`), which scope (this project / global), and the new value (on/off). Don't assume —
    a user who says "turn off noodle checks here" means project-local + both rules; a user who
    says "I always want check-before-build off" means global + that one rule.

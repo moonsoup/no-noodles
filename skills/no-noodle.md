@@ -31,6 +31,12 @@ Before any Bash call, the STOP CHECK: *could this be a script?* If it touches da
   newline; a pipeline counts once; `echo`/`cd`/assignments don't count) is a multi-step probe —
   the shape that walked a FUSE mount and froze every session on 2026-11-02. Same repeat rule:
   the first passes, the repeat blocks. Own key: `compound_probes`.
+- **Plain repeats (v1.5.0, key `plain_repeats`, off unless the user turned it on).** One ordinary command per
+  call is still work typed by hand. Switched on, each kind (`curl`, `grep`, `docker ps`) passes once per
+  project; the same kind again is refused. Then, in this order: search your skills (SPI+N Dex is the
+  recommended skill search), use the Read, Grep or Glob tool for looking at files, else write a script with
+  a test and run that. Git, tests, linters and script files are free. Swapping `curl` for `wget`, or hiding
+  the command in another one, is the same command again.
 - **The browser is the last resort (v1.4.0, `browser_gate.sh`, key `browser_gate`).** Driving a
   browser costs far more than a script or an API call: screenshots, page trees, one round trip per
   click. The hook stops the first browser call and asks for the script, API, command line tool or
