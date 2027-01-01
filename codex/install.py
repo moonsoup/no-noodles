@@ -5,8 +5,9 @@
 
 A skill is read when something calls for it; these rules have to hold in every task. So they go into the file of standing instructions
 that Codex reads from $CODEX_HOME (~/.codex) each time: AGENTS.override.md if that holds text, else AGENTS.md. They are one marked
-block there. Everything else in the file is yours and comes back byte for byte when --uninstall takes out the block and the one empty
-line under it. A file that is a link stays a link: what it points to is written, never deleted.
+block there. Everything else in the file is yours: --uninstall takes out the block and, where the block stands first as --install put it,
+the one empty line under it. A file that is a link stays a link; outside $CODEX_HOME, what it points to is written or emptied, never
+deleted. A save by an editor is noticed up to the moment of the write, not during it: close the file before you run this.
 
 Exit: 0 done (or, with --check, in place and up to date), 1 with --check when missing or outdated, 2 when it refuses. A refusal never
 leaves a file half written. Nearly all come before the first write; if the second of two files fails, the first one is already done,
