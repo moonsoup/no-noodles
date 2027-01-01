@@ -1,7 +1,9 @@
 """codex/install.py against a made-up Codex folder; the real one is never touched. Everything is compared as bytes: a comparison as
 text would hide a changed line end."""
+import importlib.util
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 
@@ -88,13 +90,27 @@ def test_uninstall_without_a_block_touches_nothing(box):
     assert (path.stat().st_ino, path.stat().st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
 
 
-def test_the_mode_of_your_file_stays(box):
+@pytest.mark.parametrize("mode", [0o600, 0o4644])
+def test_the_mode_of_your_file_stays(box, mode):
     home, run = box
     path = home / "AGENTS.md"
     path.write_bytes(b"private\n")
-    path.chmod(0o600)
+    path.chmod(mode)
     run("--install")
-    assert path.stat().st_mode & 0o777 == 0o600
+    assert stat.S_IMODE(path.stat().st_mode) == mode
+
+
+@pytest.mark.parametrize("text", [b"new\n", None])
+def test_a_save_by_an_editor_in_the_meantime_is_kept(tmp_path, text):
+    """Only a moment inside the program can show it, so this one calls the function."""
+    spec = importlib.util.spec_from_file_location("codex_install", CODEX / "install.py")
+    install = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(install)
+    path = tmp_path / "AGENTS.md"
+    path.write_bytes(b"saved just now\n")
+    with pytest.raises(install.Refused):
+        install.put(path, text, b"as it was read\n")
+    assert path.read_bytes() == b"saved just now\n" and [p.name for p in tmp_path.iterdir()] == ["AGENTS.md"]
 
 
 def test_the_block_goes_into_the_file_codex_reads(box):
@@ -134,6 +150,16 @@ def test_a_linked_file_stays_a_link_and_its_target_is_never_deleted(box, tmp_pat
     assert (home / "AGENTS.md").is_symlink() and RULES.strip() in real.read_bytes()
     run("--uninstall")
     assert (home / "AGENTS.md").is_symlink() and real.read_bytes() == b" \n"
+
+
+def test_a_linked_file_that_holds_only_the_block_is_emptied_not_deleted(box, tmp_path):
+    home, run = box
+    run("--install")
+    real = tmp_path / "dotfiles.md"
+    (home / "AGENTS.md").rename(real)
+    (home / "AGENTS.md").symlink_to(real)
+    run("--uninstall")
+    assert (home / "AGENTS.md").is_symlink() and real.read_bytes() == b""
 
 
 def test_a_link_waiting_under_a_draft_name_is_not_followed(box, tmp_path):

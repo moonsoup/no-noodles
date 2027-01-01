@@ -5,11 +5,12 @@
 
 A skill is read when something calls for it; these rules have to hold in every task. So they go into the file of standing instructions
 that Codex reads from $CODEX_HOME (~/.codex) each time: AGENTS.override.md if that holds text, else AGENTS.md. They are one marked
-block there. Everything else in the file is yours and comes back byte for byte when --uninstall takes the block out. A file that is a
-link stays a link.
+block there. Everything else in the file is yours and comes back byte for byte when --uninstall takes out the block and the one empty
+line under it. A file that is a link stays a link: what it points to is written, never deleted.
 
-Exit: 0 done (or, with --check, in place and up to date), 1 with --check when missing or outdated, 2 when it refuses; a refusal
-changes nothing.
+Exit: 0 done (or, with --check, in place and up to date), 1 with --check when missing or outdated, 2 when it refuses. A refusal never
+leaves a file half written. Nearly all come before the first write; if the second of two files fails, the first one is already done,
+and running it again is safe.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import fcntl
 import os
 import pathlib
 import re
+import stat
 import sys
 import tempfile
 
@@ -70,9 +72,16 @@ def without_block(text: bytes) -> bytes | None:
     return before + (after if before else re.sub(rb"\A\r?\n", b"", after))
 
 
-def put(path: pathlib.Path, text: bytes | None) -> None:
+def unchanged(path: pathlib.Path, was: bytes | None) -> None:
+    """Asked right before the write: an editor may have saved since the file was read."""
+    if read(path) != was:
+        raise Refused(f"{path} changed in the meantime: run it again")
+
+
+def put(path: pathlib.Path, text: bytes | None, was: bytes | None) -> None:
     """All or nothing, and with the mode and the owner that the file had."""
     if text is None:
+        unchanged(path, was)
         path.unlink()
         return
     like = path.stat() if path.exists() else None
@@ -80,10 +89,12 @@ def put(path: pathlib.Path, text: bytes | None) -> None:
     try:
         with open(handle, "wb") as draft:
             draft.write(text)
-            os.fchmod(handle, like.st_mode & 0o777 if like else 0o644)
+            draft.flush()
             new = os.fstat(handle)
             if like and (like.st_uid, like.st_gid) != (new.st_uid, new.st_gid):
                 os.fchown(handle, like.st_uid, like.st_gid)
+            os.fchmod(handle, stat.S_IMODE(like.st_mode) if like else 0o644)     # last: text and a new owner clear mode bits
+        unchanged(path, was)
         os.replace(name, path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -113,8 +124,10 @@ def main(argv: list) -> tuple:
     else:
         new = {path: without_block(old[path]) for path in holds}
     for path, text in new.items():
+        if text is None and path.parent != home.resolve():
+            text = b""     # behind a link: somebody's file in another folder, so emptied at most
         if text != old[path]:
-            put(path, text)
+            put(path, text, old[path])
     if argv[0] == "--install":
         return 0, f"installed: {active}"
     return 0, "removed: " + " ".join(map(str, holds)) if holds else "nothing to remove"

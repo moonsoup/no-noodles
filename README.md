@@ -120,7 +120,7 @@ This copies the hooks and the skill docs into `~/.claude/` (or `$CLAUDE_CONFIG_D
 ```bash
 python3 codex/install.py --install     # a marked block in AGENTS.md in $CODEX_HOME (in AGENTS.override.md if you use that one)
 python3 codex/install.py --check       # in place, outdated or missing
-python3 codex/install.py --uninstall   # takes out the block; your own text comes back byte for byte
+python3 codex/install.py --uninstall   # takes out the block and the empty line under it; the rest stays byte for byte
 ```
 
 These are rules Codex is told, not hooks that stop it.
