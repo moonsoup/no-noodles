@@ -115,6 +115,16 @@ This copies the hooks and the skill docs into `~/.claude/` (or `$CLAUDE_CONFIG_D
 ./install.sh --uninstall   # removes the copied files and hook registrations
 ```
 
+**Codex too.** The same rules, in the short form Codex reads at every start:
+
+```bash
+python3 codex/install.py --install     # a marked block in $CODEX_HOME/AGENTS.md; your own lines there stay
+python3 codex/install.py --check       # in place, outdated or missing
+python3 codex/install.py --uninstall   # takes out the block only
+```
+
+These are rules Codex is told, not hooks that stop it.
+
 **Recommended beside it: a skill search.** Several refusals say "search your skills first", and that only helps
 if the search finds the right skill without loading all of them. SPI+N Dex is the recommended one; it is a
 separate tool and not public yet. Until then, `tools/skillsearch.py` in this repo does the same job in a simpler
@@ -174,6 +184,9 @@ hooks/
 skills/
   no-noodle.md           # the full rule doc, invoked by name or when told "stop noodling"
   noodle-options.md      # /noodle-options -- configure per-project or global preference
+codex/
+  AGENTS.md              # the rules in short, for Codex
+  install.py             # puts them into $CODEX_HOME/AGENTS.md, checks them, takes them out
 tools/
   skillsearch.py         # find an existing skill first; leaves the mark check_first_gate.sh looks for
 tests/
