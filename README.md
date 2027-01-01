@@ -118,9 +118,9 @@ This copies the hooks and the skill docs into `~/.claude/` (or `$CLAUDE_CONFIG_D
 **Codex too.** The same rules, in the short form Codex reads at every start:
 
 ```bash
-python3 codex/install.py --install     # a marked block in $CODEX_HOME/AGENTS.md; your own lines there stay
+python3 codex/install.py --install     # a marked block in AGENTS.md in $CODEX_HOME (in AGENTS.override.md if you use that one)
 python3 codex/install.py --check       # in place, outdated or missing
-python3 codex/install.py --uninstall   # takes out the block only
+python3 codex/install.py --uninstall   # takes out the block; your own text comes back byte for byte
 ```
 
 These are rules Codex is told, not hooks that stop it.
@@ -186,7 +186,7 @@ skills/
   noodle-options.md      # /noodle-options -- configure per-project or global preference
 codex/
   AGENTS.md              # the rules in short, for Codex
-  install.py             # puts them into $CODEX_HOME/AGENTS.md, checks them, takes them out
+  install.py             # puts them where Codex reads them at every start, checks them, takes them out
 tools/
   skillsearch.py         # find an existing skill first; leaves the mark check_first_gate.sh looks for
 tests/

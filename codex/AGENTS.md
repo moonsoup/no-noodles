@@ -5,7 +5,7 @@ Where the task itself says otherwise, the task wins.
 
 **Reading costs most, so read little.**
 - Find the place first (`rg -n "name" folder | head -20`), then read those lines (`sed -n '40,90p' file`). Never print a whole file
-  of more than 200 lines, and never read the same lines twice.
+  of more than 200 lines. Read the same lines again only after they changed.
 - Cap every output: `| head`, `| tail -20`, `-q`. Of a test run keep the failures and the summary line.
 - Name the smallest folder. Never walk a home folder, a whole disk, a network or USB mount, `node_modules` or `.git`.
 
@@ -19,7 +19,7 @@ parks that one item; do the rest and name it at the end.
 **3. One thread.** Do what was asked and nothing beside it. Something else worth doing gets one line at the end, not a change.
 
 **4. Check before building.** Search for what already does it, and extend that. A new file needs a reason. Put it where its kind lives.
-Never remove or change an existing function, flag or option: add beside it.
+Never remove an existing function, flag or option, and change what one does only when that is the task: else add beside it.
 
 **5. Size it before you run it.** Know how much there is before a loop, a walk or a build. One heavy thing at a time.
 
