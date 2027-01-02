@@ -127,8 +127,10 @@ These are rules Codex is told, not hooks that stop it.
 
 **Recommended beside it: a skill search.** Several refusals say "search your skills first", and that only helps
 if the search finds the right skill without loading all of them. SPI+N Dex is the recommended one; it is a
-separate tool and not public yet. Until then, `tools/skillsearch.py` in this repo does the same job in a simpler
-way (`search WORDS...`, `show NAME`).
+separate tool and not public yet. `tools/skillsearch.py` in this repo does the same job in a simpler way
+(`search WORDS...`, `show NAME`, `--steps [--cover F] WORDS...`). Where SPI+N Dex is installed, it passes every call on to
+it: from the folder in `$SPI_N_DEX`, a `spi-n-dex` folder next to this one, or `~/Software/spi-n-dex`. `SPI_N_DEX=off`
+always uses the simpler one.
 
 ## Configure
 
